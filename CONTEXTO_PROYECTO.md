@@ -3,7 +3,7 @@
 ## Protocolo anti-regresión — aplicar antes de editar `index.html`
 
 1. **Descargar siempre la versión real y desplegada antes de editar**: `https://raw.githubusercontent.com/andalar10/alevin-d/main/index.html` (ajustar si el repo/rama cambian). No editar nunca a partir de la copia que esté en el contexto de la conversación sin verificar antes que coincide con la desplegada.
-2. **Comprobar funciones marcadoras tras cada cambio** (grep sobre el fichero para confirmar que siguen presentes): `calcularCodigos`, `renderCuarto`, `renderEditorLineasCuarto`, `renderCampoCuarto`, `guardarCuarto`, `golRapido`, `incrementarMarcador`, `renderPartidoDetalle`, `subirFotoConvocatoria`, `subirConvocatoriaPdf`, `renderSeccionConvocatoriaPdf`, `dibujarPaginaPartido`, `dibujarConvocatoriaManuscrita`, `gruposConvocatoriaApp`, `anadirGol`, `renderAdmin`, `cambiarContrasena`, `conSpinner`, `irAPartidoActual`, `renderLibro`, `cargarDatosLibro`, `renderEstadisticas`, `cargarEstadisticas`, `calcularEstadisticasJugadores`.
+2. **Comprobar funciones marcadoras tras cada cambio** (grep sobre el fichero para confirmar que siguen presentes): `calcularCodigos`, `renderCuarto`, `renderEditorLineasCuarto`, `renderCampoCuarto`, `guardarCuarto`, `golRapido`, `incrementarMarcador`, `renderPartidoDetalle`, `subirFotoConvocatoria`, `subirConvocatoriaPdf`, `renderSeccionConvocatoriaPdf`, `dibujarPaginaPartido`, `dibujarConvocatoriaManuscrita`, `gruposConvocatoriaApp`, `anadirGol`, `renderAdmin`, `cambiarContrasena`, `conSpinner`, `irAPartidoActual`, `renderLibro`, `cargarDatosLibro`, `renderEstadisticas`, `cargarEstadisticas`, `calcularEstadisticasJugadores`, `consultaIncidencias`, `participacionCuarto`, `renderIncidenciasCuarto`, `anadirExpulsion`, `anadirSustitucion`, `borrarIncidencia`, `errorAlineacionIncidencias`, `dibujarIncidencias`.
 3. **Actualizar `CHANGELOG.md`** tras cada cambio relevante, describiendo la funcionalidad, no detalles técnicos.
 4. **Validar sintaxis JS** con `node --check` tras cada edición (extraer el bloque `<script>` inline, comprobar el último match).
 
@@ -18,6 +18,7 @@ Todas las tablas del proyecto viven en el esquema `public` con el prefijo `alevi
 - `alevin_d_cuartos` — hasta 4 por partido, con resultado parcial.
 - `alevin_d_alineacion_cuarto` — jugador + línea táctica + orden dentro de la línea + código de posición calculado (o corregido a mano).
 - `alevin_d_goles` — goleador y asistente (opcional) por cuarto.
+- `alevin_d_incidencias` — por cuarto: `tipo` ('expulsion' | 'sustitucion'), `jugador_id` (expulsado o el que sale), `jugador_entra_id` (solo sustitución), `minutos`, `motivo`. Se borra en cascada con el cuarto. La alineación guarda a quien empezó; el reparto (½ + ½ en sustituciones, la expulsión no resta) se calcula con `participacionCuarto` y `calcularEstadisticasJugadores`. Una sola sustitución por jugador y cuarto.
 - Bucket de Storage `alevin-d-fotos` (privado, RLS restringido al mismo email) para las fotos de convocatoria.
 
 ## Lógica de posiciones

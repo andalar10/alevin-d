@@ -2,6 +2,17 @@
 
 Histórico funcional del proyecto (qué cambia para el usuario, no detalles técnicos de implementación).
 
+## 2026-11-29 — Expulsiones y sustituciones en un cuarto
+
+- **Nuevo bloque "🚨 Incidencias de este cuarto"** en cada cuarto (disponible con la alineación ya guardada), para anotar:
+  - **🟥 Expulsión**: jugador, minutos (2 por defecto) y motivo opcional.
+  - **🔁 Sustitución**: quién sale, quién entra y motivo opcional. La alineación se deja como empezó el cuarto.
+  - Se pueden borrar con la "×" (pide confirmación).
+- **Cómo cuentan los cuartos**: la expulsión no resta nada. En una sustitución, el que sale y el que entra cuentan **½ cuarto** cada uno, tanto en el resumen de la ficha como en Estadísticas (también los cuartos de portero). Si se sustituye al portero, los goles encajados de ese cuarto se siguen asignando al que lo empezó.
+- **En la ficha**: las incidencias salen bajo los goleadores, con un icono en la cabecera del cuarto; en el campo, el expulsado lleva 🟥 y la sustitución muestra ▼ quien sale y ▲ quien entra.
+- **En el libro de temporada**: la página del partido añade una franja "INCIDENCIAS" encima de los campos, tarjeta roja junto al expulsado y ▼/▲ en la posición sustituida. Los partidos sin incidencias se ven como antes.
+- Al guardar una alineación se avisa si contradice una incidencia ya anotada. Si el portero del cuarto anterior fue sustituido, se hereda el que entró por él.
+
 ## 2026-11-08 — Libro: asistentes legibles y página menos repetitiva
 
 - **Goles con asistente**: ahora se ve `⚽ Dani (Noa) · C1`, con el asistente solo entre paréntesis y siempre completo (el tamaño de letra se ajusta para que ningún nombre quede cortado).

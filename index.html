@@ -590,14 +590,16 @@ async function cargarDetallePartido(id){
   const cuartosRows = cuartosRes.data || [];
   const idsCuartos = cuartosRows.map(c => c.id);
 
-  let alineacionesTodas = [], golesTodos = [];
+  let alineacionesTodas = [], golesTodos = [], incidenciasTodas = [];
   if(idsCuartos.length){
-    const [alRes, glRes] = await Promise.all([
+    const [alRes, glRes, incRes] = await Promise.all([
       sb.from('alevin_d_alineacion_cuarto').select('*, alevin_d_jugadores(nombre)').in('cuarto_id', idsCuartos),
-      sb.from('alevin_d_goles').select('*, autor:alevin_d_jugadores!alevin_d_goles_jugador_id_fkey(nombre), asistente:alevin_d_jugadores!alevin_d_goles_asistente_id_fkey(nombre)').in('cuarto_id', idsCuartos)
+      sb.from('alevin_d_goles').select('*, autor:alevin_d_jugadores!alevin_d_goles_jugador_id_fkey(nombre), asistente:alevin_d_jugadores!alevin_d_goles_asistente_id_fkey(nombre)').in('cuarto_id', idsCuartos),
+      consultaIncidencias(idsCuartos)
     ]);
     alineacionesTodas = alRes.data || [];
     golesTodos = glRes.data || [];
+    incidenciasTodas = incRes.data || [];
   }
 
   const cuartos = {};
@@ -606,7 +608,8 @@ async function cargarDetallePartido(id){
     cuartos[n] = {
       row,
       alineacion: row ? alineacionesTodas.filter(a => a.cuarto_id === row.id) : [],
-      goles: row ? golesTodos.filter(g => g.cuarto_id === row.id) : []
+      goles: row ? golesTodos.filter(g => g.cuarto_id === row.id) : [],
+      incidencias: row ? incidenciasTodas.filter(i => i.cuarto_id === row.id) : []
     };
   }
   let fotoUrl = null;
@@ -684,6 +687,7 @@ function renderPartidoDetalle(){
         <p class="muted" style="margin-top:0;">${p.alevin_d_tipos_partido?.nombre ?? ''} · ${p.condicion ?? ''} ${p.hora ? '· '+p.hora : ''}</p>
         ${totalHtml}
         ${renderGoleadoresPartido()}
+        ${renderIncidenciasPartido()}
       </div>`}
       <div class="fila">
         ${ordenCasa(p,
@@ -742,32 +746,39 @@ function renderGoleadoresPartido(){
 // Resumen al final de la ficha: cuántos cuartos ha jugado cada convocado,
 // agrupado por nº de cuartos (4, 3, 2, 1, 0) para verlo de un vistazo.
 function renderResumenCuartosJugados(){
-  const conteo = {};   // jugador_id -> nº de cuartos
-  const porteria = {}; // jugador_id -> nº de cuartos de portero
+  const conteo = {};   // jugador_id -> cuartos jugados (medio cuarto = 0,5)
+  const porteria = {}; // jugador_id -> cuartos de portero
   let hayAlineaciones = false;
   for(let n=1; n<=4; n++){
-    const al = DETALLE.cuartos[n].alineacion || [];
-    if(al.length) hayAlineaciones = true;
-    new Set(al.map(a => a.jugador_id)).forEach(jid => { conteo[jid] = (conteo[jid] || 0) + 1; });
-    al.filter(a => a.linea === 'portero').forEach(a => { porteria[a.jugador_id] = (porteria[a.jugador_id] || 0) + 1; });
+    const { alineacion = [], incidencias = [] } = DETALLE.cuartos[n];
+    if(alineacion.length) hayAlineaciones = true;
+    const parte = participacionCuarto(alineacion, incidencias);
+    Object.entries(parte).forEach(([jid, v]) => { conteo[jid] = (conteo[jid] || 0) + v; });
+    alineacion.filter(a => a.linea === 'portero').forEach(a => {
+      porteria[a.jugador_id] = (porteria[a.jugador_id] || 0) + parte[a.jugador_id];
+      const sub = incidencias.find(i => i.tipo === 'sustitucion' && i.jugador_id === a.jugador_id);
+      if(sub) porteria[sub.jugador_entra_id] = (porteria[sub.jugador_entra_id] || 0) + 0.5;
+    });
   }
   if(!hayAlineaciones) return '';
   // convocados + cualquiera que haya jugado (por si se desconvocó después)
   const ids = new Set([...DETALLE.convocatoria.map(c => c.jugador_id), ...Object.keys(conteo)]);
-  const grupos = { 4:[], 3:[], 2:[], 1:[], 0:[] };
+  const grupos = {};
   ids.forEach(jid => {
     const j = jugadorPorId(jid) || DETALLE.convocatoria.find(c => c.jugador_id === jid)?.alevin_d_jugadores;
     const k = Math.min(conteo[jid] || 0, 4);
-    grupos[k].push({ nombre: j?.nombre ?? '?', dorsal: j?.dorsal, gk: porteria[jid] || 0 });
+    (grupos[k] ||= []).push({ nombre: j?.nombre ?? '?', dorsal: j?.dorsal, gk: porteria[jid] || 0 });
   });
+  // medio cuarto toma el color del escalón entero superior
   const colores = { 4:'#15803d', 3:'#65a30d', 2:'#ca8a04', 1:'#ea580c', 0:'#9ca3af' };
-  const filas = [4,3,2,1,0].filter(k => grupos[k].length).map(k => {
+  const filas = Object.keys(grupos).map(Number).sort((a,b) => b - a).map(k => {
+    const color = colores[Math.ceil(k)];
     const chips = grupos[k].sort((a,b) => (a.dorsal ?? 99) - (b.dorsal ?? 99)).map(j =>
-      `<span class="chip" style="border-color:${colores[k]};">${j.dorsal ?? '-'} · ${j.nombre}${j.gk ? ` <span class="muted" style="font-size:11px;margin-left:4px;">🧤${j.gk}</span>` : ''}</span>`).join('');
+      `<span class="chip" style="border-color:${color};">${j.dorsal ?? '-'} · ${j.nombre}${j.gk ? ` <span class="muted" style="font-size:11px;margin-left:4px;">🧤${textoCuartos(j.gk)}</span>` : ''}</span>`).join('');
     return `
       <div style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--borde);">
-        <div style="flex:0 0 auto;width:44px;height:44px;border-radius:50%;background:${colores[k]};color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;">
-          <span style="font-size:18px;font-weight:700;">${k}</span><span style="font-size:9px;">${k===1?'cuarto':'cuartos'}</span>
+        <div style="flex:0 0 auto;width:44px;height:44px;border-radius:50%;background:${color};color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;">
+          <span style="font-size:18px;font-weight:700;">${textoCuartos(k)}</span><span style="font-size:9px;">${k<=1?'cuarto':'cuartos'}</span>
         </div>
         <div class="chips" style="flex:1;">${chips}</div>
       </div>`;
@@ -1371,7 +1382,7 @@ function renderCuarto(n){
   if(editando) iniciarEdicionCuarto(n);
 
   const resumen = c.row
-    ? `${textoMarcador(DETALLE.partido, c.row.goles_equipo, c.row.goles_rival)} · ${c.goles.length} gol(es)`
+    ? `${textoMarcador(DETALLE.partido, c.row.goles_equipo, c.row.goles_rival)} · ${c.goles.length} gol(es)${(c.incidencias || []).map(i => ' ' + iconoIncidencia(i)).join('')}`
     : 'sin datos guardados';
 
   const cuerpoAlineacion = editando ? renderEditorCuarto(n) : renderCampoCuarto(n);
@@ -1403,6 +1414,7 @@ ${ordenCasa(DETALLE.partido, `
         <h4 style="margin-bottom:4px;">Alineación</h4>
         ${cuerpoAlineacion}
         ${golesHtml}
+        ${renderIncidenciasCuarto(n)}
       </div>
     </details>`;
 }
@@ -1421,11 +1433,16 @@ function renderCampoCuarto(n){
   const filas = ordenVisual.map(linea => {
     const jugadoresLinea = porLinea[linea];
     if(!jugadoresLinea.length) return '';
-    const pastillas = jugadoresLinea.map(a => `
+    const pastillas = jugadoresLinea.map(a => {
+      const sub = (c.incidencias || []).find(i => i.tipo === 'sustitucion' && i.jugador_id === a.jugador_id);
+      const expulsado = jid => (c.incidencias || []).some(i => i.tipo === 'expulsion' && i.jugador_id === jid) ? ' 🟥' : '';
+      return `
       <div class="campo-jugador">
         <div class="cod">${a.posicion_codigo || '?'}</div>
-        <div class="nom">${a.alevin_d_jugadores?.nombre ?? '?'}</div>
-      </div>`).join('');
+        <div class="nom">${sub ? '<span style="color:var(--rojo);">▼</span> ' : ''}${a.alevin_d_jugadores?.nombre ?? '?'}${expulsado(a.jugador_id)}</div>
+        ${sub ? `<div class="nom"><span style="color:var(--verde);">▲</span> ${sub.entra?.nombre ?? '?'}${expulsado(sub.jugador_entra_id)}</div>` : ''}
+      </div>`;
+    }).join('');
     return `<div class="campo-linea">${pastillas}</div>`;
   }).join('');
   return `
@@ -1569,7 +1586,12 @@ async function guardarCuarto(n, boton){
     if(!porteroId){
       for(let prev = n-1; prev >= 1; prev--){
         const anterior = (DETALLE.cuartos[prev].alineacion||[]).find(a => a.linea === 'portero');
-        if(anterior){ porteroId = anterior.jugador_id; break; }
+        if(anterior){
+          // si ese portero fue sustituido, se hereda quien entró por él
+          const sub = (DETALLE.cuartos[prev].incidencias||[]).find(i => i.tipo === 'sustitucion' && i.jugador_id === anterior.jugador_id);
+          porteroId = sub ? sub.jugador_entra_id : anterior.jugador_id;
+          break;
+        }
       }
       if(porteroId && cods[porteroId]){
         const j = jugadorPorId(porteroId);
@@ -1597,6 +1619,8 @@ async function guardarCuarto(n, boton){
       }
       vistos.add(f.jugador_id);
     }
+    const errorInc = errorAlineacionIncidencias(filasBase, DETALLE.cuartos[n].incidencias);
+    if(errorInc) return alert(errorInc + ' Si la incidencia está mal, bórrala primero.');
 
     const ge = document.getElementById(`cq-ge-${n}`).value;
     const gr = document.getElementById(`cq-gr-${n}`).value;
@@ -1671,6 +1695,145 @@ async function borrarGol(id, n){
 }
 
 /* ============================================================
+   INCIDENCIAS DE UN CUARTO — expulsiones y sustituciones
+   Reparto de cuartos: la expulsión no resta nada; en una
+   sustitución el que sale y el que entra cuentan medio cuarto.
+   En la alineación del cuarto figura el que lo empezó.
+   ============================================================ */
+function consultaIncidencias(idsCuartos){
+  let q = sb.from('alevin_d_incidencias').select('*, jugador:alevin_d_jugadores!alevin_d_incidencias_jugador_id_fkey(nombre), entra:alevin_d_jugadores!alevin_d_incidencias_jugador_entra_id_fkey(nombre)');
+  if(idsCuartos) q = q.in('cuarto_id', idsCuartos);
+  return q.order('created_at');
+}
+// jugador_id -> fracción de cuarto jugada (1 o 0,5)
+function participacionCuarto(alineacion, incidencias){
+  const res = {};
+  (alineacion || []).forEach(a => { res[a.jugador_id] = 1; });
+  (incidencias || []).filter(i => i.tipo === 'sustitucion').forEach(i => {
+    res[i.jugador_id] = 0.5;
+    res[i.jugador_entra_id] = 0.5;
+  });
+  return res;
+}
+function textoCuartos(n){
+  const entero = Math.floor(n);
+  if(n === entero) return String(n);
+  return (entero || '') + '½';
+}
+function textoIncidencia(i){
+  const motivo = i.motivo ? ` (${i.motivo})` : '';
+  if(i.tipo === 'expulsion') return `${i.jugador?.nombre ?? '?'}: expulsado${i.minutos ? ' ' + i.minutos + ' min' : ''}${motivo}`;
+  return `Entra ${i.entra?.nombre ?? '?'} por ${i.jugador?.nombre ?? '?'}${motivo}`;
+}
+function iconoIncidencia(i){ return i.tipo === 'expulsion' ? '🟥' : '🔁'; }
+// Comprueba que una alineación sigue siendo coherente con las incidencias ya anotadas.
+function errorAlineacionIncidencias(filas, incidencias){
+  const enCampo = new Set(filas.map(f => f.jugador_id));
+  const entrantes = new Set();
+  for(const i of (incidencias || []).filter(i => i.tipo === 'sustitucion')){
+    if(!enCampo.has(i.jugador_id)) return `${i.jugador?.nombre ?? '?'} fue sustituido en este cuarto, así que tiene que seguir en la alineación (es quien lo empezó).`;
+    if(enCampo.has(i.jugador_entra_id)) return `${i.entra?.nombre ?? '?'} entró como sustituto en este cuarto, así que no puede estar además en la alineación inicial.`;
+    entrantes.add(i.jugador_entra_id);
+  }
+  for(const i of (incidencias || []).filter(i => i.tipo === 'expulsion')){
+    if(!enCampo.has(i.jugador_id) && !entrantes.has(i.jugador_id)) return `${i.jugador?.nombre ?? '?'} tiene una expulsión en este cuarto, así que tiene que estar en la alineación.`;
+  }
+  return null;
+}
+
+function renderIncidenciasCuarto(n){
+  const c = DETALLE.cuartos[n];
+  const lista = (c.incidencias || []).map(i => `
+    <li>${iconoIncidencia(i)} ${escHtml(textoIncidencia(i))}
+      <button class="chip-x" title="Borrar incidencia" onclick="borrarIncidencia('${i.id}', this)">×</button>
+    </li>`).join('');
+  const cabecera = `<strong>🚨 Incidencias de este cuarto</strong>
+      <ul style="margin:8px 0;padding-left:20px;">${lista || '<li class="muted">Sin incidencias</li>'}</ul>`;
+  if(!c.row || !(c.alineacion || []).length){
+    return `<div class="linea-box" style="border-style:solid;">${cabecera}<p class="muted">Guarda primero la alineación de este cuarto para poder registrar incidencias.</p></div>`;
+  }
+  const subs = (c.incidencias || []).filter(i => i.tipo === 'sustitucion');
+  const enSub = new Set(subs.flatMap(i => [i.jugador_id, i.jugador_entra_id]));
+  const titulares = new Set(c.alineacion.map(a => a.jugador_id));
+  const convocados = jugadoresConvocados();
+  const opciones = lista2 => lista2.map(j => `<option value="${j.id}">${escHtml(j.nombre)}</option>`).join('');
+  const jugaron = convocados.filter(j => titulares.has(j.id) || enSub.has(j.id));
+  const puedenSalir = convocados.filter(j => titulares.has(j.id) && !enSub.has(j.id));
+  const puedenEntrar = convocados.filter(j => !titulares.has(j.id) && !enSub.has(j.id));
+  return `
+    <div class="linea-box" style="border-style:solid;">
+      ${cabecera}
+      <details style="margin-bottom:6px;">
+        <summary style="cursor:pointer;font-size:14px;">🟥 Registrar expulsión</summary>
+        <div class="fila" style="margin-top:8px;">
+          <div><label>Jugador expulsado</label><select id="exp-jug-${n}"><option value="">—</option>${opciones(jugaron)}</select></div>
+          <div><label>Minutos</label><input id="exp-min-${n}" type="number" min="1" value="2"></div>
+          <div><label>Motivo (opcional)</label><input id="exp-mot-${n}" placeholder="Mano…"></div>
+          <div style="align-self:flex-end;"><button class="btn sec" onclick="anadirExpulsion(${n}, this)">+ Añadir expulsión</button></div>
+        </div>
+      </details>
+      <details>
+        <summary style="cursor:pointer;font-size:14px;">🔁 Registrar sustitución</summary>
+        <div class="fila" style="margin-top:8px;">
+          <div><label>Sale</label><select id="sub-sale-${n}"><option value="">—</option>${opciones(puedenSalir)}</select></div>
+          <div><label>Entra</label><select id="sub-entra-${n}"><option value="">—</option>${opciones(puedenEntrar)}</select></div>
+          <div><label>Motivo (opcional)</label><input id="sub-mot-${n}" placeholder="Lesión…"></div>
+          <div style="align-self:flex-end;"><button class="btn sec" onclick="anadirSustitucion(${n}, this)">+ Añadir sustitución</button></div>
+        </div>
+        <p class="muted" style="margin-bottom:0;">La alineación se deja como empezó el cuarto. El que sale y el que entra cuentan medio cuarto cada uno.</p>
+      </details>
+    </div>`;
+}
+async function insertarIncidencia(fila, boton){
+  await conSpinner(boton, 'Guardando…', async () => {
+    const { error } = await sb.from('alevin_d_incidencias').insert(fila);
+    if(error) return alert(error.message);
+    await cargarDetallePartido(PARTIDO_ACTUAL);
+    renderPartidoDetalle();
+  });
+}
+async function anadirExpulsion(n, boton){
+  const cuartoId = DETALLE.cuartos[n].row?.id;
+  if(!cuartoId) return alert('Guarda antes la alineación del cuarto.');
+  const jugador_id = document.getElementById(`exp-jug-${n}`).value;
+  if(!jugador_id) return alert('Elige el jugador expulsado');
+  const minutos = parseInt(document.getElementById(`exp-min-${n}`).value) || null;
+  if(minutos !== null && minutos < 1) return alert('Los minutos deben ser 1 o más');
+  const motivo = document.getElementById(`exp-mot-${n}`).value.trim() || null;
+  await insertarIncidencia({ cuarto_id: cuartoId, tipo: 'expulsion', jugador_id, minutos, motivo }, boton);
+}
+async function anadirSustitucion(n, boton){
+  const cuartoId = DETALLE.cuartos[n].row?.id;
+  if(!cuartoId) return alert('Guarda antes la alineación del cuarto.');
+  const jugador_id = document.getElementById(`sub-sale-${n}`).value;
+  const jugador_entra_id = document.getElementById(`sub-entra-${n}`).value;
+  if(!jugador_id || !jugador_entra_id) return alert('Elige quién sale y quién entra');
+  const motivo = document.getElementById(`sub-mot-${n}`).value.trim() || null;
+  await insertarIncidencia({ cuarto_id: cuartoId, tipo: 'sustitucion', jugador_id, jugador_entra_id, motivo }, boton);
+}
+async function borrarIncidencia(id, boton){
+  const todas = [1,2,3,4].flatMap(n => DETALLE.cuartos[n].incidencias || []);
+  const inc = todas.find(i => i.id === id);
+  if(!inc) return;
+  // No dejar una expulsión colgando de un sustituto que deja de figurar en el cuarto
+  if(inc.tipo === 'sustitucion' && todas.some(i => i.tipo === 'expulsion' && i.cuarto_id === inc.cuarto_id && i.jugador_id === inc.jugador_entra_id)){
+    return alert(`Borra antes la expulsión de ${inc.entra?.nombre ?? '?'} en este cuarto.`);
+  }
+  if(!confirm(`¿Borrar esta incidencia?\n${textoIncidencia(inc)}`)) return;
+  const { error } = await sb.from('alevin_d_incidencias').delete().eq('id', id);
+  if(error) return alert(error.message);
+  await cargarDetallePartido(PARTIDO_ACTUAL);
+  renderPartidoDetalle();
+}
+// Lista de incidencias del partido, bajo los goleadores.
+function renderIncidenciasPartido(){
+  const items = [1,2,3,4].flatMap(n => (DETALLE.cuartos[n].incidencias || []).map(i =>
+    `<li>${iconoIncidencia(i)} ${escHtml(textoIncidencia(i))} <span class="muted" style="font-size:12px;">(C${n})</span></li>`));
+  if(!items.length) return '';
+  return `<ul style="list-style:none;padding:0;margin:4px 0 10px;font-size:14px;line-height:1.6;">${items.join('')}</ul>`;
+}
+
+/* ============================================================
    LIBRO DE TEMPORADA — vista previa y PDF
    Una página por partido (cartel de convocatoria con los escudos,
    resultado, goleadores/asistentes y 4 campos con las alineaciones)
@@ -1701,14 +1864,17 @@ async function cargarDatosLibro(){
   (noConv || []).forEach(r => { (noConvocadosPorPartido[r.partido_id] ||= []).push(r); });
   const { data: cuartos } = await sb.from('alevin_d_cuartos').select('*').in('partido_id', idsPartidos).order('numero');
   const idsCuartos = (cuartos||[]).map(c => c.id);
-  let alineaciones = [], goles = [];
+  let alineaciones = [], goles = [], incidencias = [];
   if(idsCuartos.length){
-    const [alRes, glRes] = await Promise.all([
+    const [alRes, glRes, incRes] = await Promise.all([
       sb.from('alevin_d_alineacion_cuarto').select('*, alevin_d_jugadores(nombre)').in('cuarto_id', idsCuartos),
-      sb.from('alevin_d_goles').select('*, autor:alevin_d_jugadores!alevin_d_goles_jugador_id_fkey(nombre), asistente:alevin_d_jugadores!alevin_d_goles_asistente_id_fkey(nombre)').in('cuarto_id', idsCuartos)
+      sb.from('alevin_d_goles').select('*, autor:alevin_d_jugadores!alevin_d_goles_jugador_id_fkey(nombre), asistente:alevin_d_jugadores!alevin_d_goles_asistente_id_fkey(nombre)').in('cuarto_id', idsCuartos),
+      consultaIncidencias(idsCuartos)
     ]);
     alineaciones = alRes.data || [];
     goles = glRes.data || [];
+    if(incRes.error) throw incRes.error;
+    incidencias = incRes.data || [];
   }
   const cuartosPorPartido = {};
   (cuartos||[]).forEach(c => {
@@ -1716,7 +1882,8 @@ async function cargarDatosLibro(){
     cuartosPorPartido[c.partido_id].push({
       ...c,
       alineacion: alineaciones.filter(a => a.cuarto_id === c.id),
-      goles: goles.filter(g => g.cuarto_id === c.id)
+      goles: goles.filter(g => g.cuarto_id === c.id),
+      incidencias: incidencias.filter(i => i.cuarto_id === c.id)
     });
   });
   return { cuartosPorPartido, noConvocadosPorPartido, convocadosPorPartido };
@@ -1898,14 +2065,28 @@ function dibujarCampoCuarto(ctx, x, y, w, h, numero, cuarto, p){
     const total = n * pillW + (n - 1) * 8;
     let px = x + (w - total) / 2;
     jugs.forEach(a => {
+      const incs = cuarto.incidencias || [];
+      const sub = incs.find(i => i.tipo === 'sustitucion' && i.jugador_id === a.jugador_id);
       ctx.fillStyle = 'rgba(255,255,255,.94)';
       trazoRedondeado(ctx, px, filaY, pillW, pillH, 10); ctx.fill();
       ctx.strokeStyle = '#1d4ed8'; ctx.lineWidth = 2; ctx.stroke();
       ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-      ctx.fillStyle = '#1e3a8a'; ctx.font = `bold ${Math.round(pillH * .31)}px system-ui, sans-serif`;
-      ctx.fillText(a.posicion_codigo || '?', px + pillW / 2, filaY + pillH * .38);
-      ctx.fillStyle = '#1f2430'; ctx.font = `${Math.round(pillH * .30)}px system-ui, sans-serif`;
-      ctx.fillText(recortarTexto(ctx, a.alevin_d_jugadores?.nombre ?? '?', pillW - 8), px + pillW / 2, filaY + pillH * .8);
+      ctx.fillStyle = '#1e3a8a'; ctx.font = `bold ${Math.round(pillH * (sub ? .27 : .31))}px system-ui, sans-serif`;
+      ctx.fillText(a.posicion_codigo || '?', px + pillW / 2, filaY + pillH * (sub ? .30 : .38));
+      ctx.fillStyle = '#1f2430'; ctx.font = `${Math.round(pillH * (sub ? .27 : .30))}px system-ui, sans-serif`;
+      const nombre = a.alevin_d_jugadores?.nombre ?? '?';
+      if(sub){ // sustitución: el que sale (▼) y el que entra (▲)
+        ctx.fillStyle = '#b91c1c';
+        ctx.fillText(recortarTexto(ctx, '▼ ' + nombre, pillW - 8), px + pillW / 2, filaY + pillH * .60);
+        ctx.fillStyle = '#15803d';
+        ctx.fillText(recortarTexto(ctx, '▲ ' + (sub.entra?.nombre ?? '?'), pillW - 8), px + pillW / 2, filaY + pillH * .90);
+      } else {
+        ctx.fillText(recortarTexto(ctx, nombre, pillW - 8), px + pillW / 2, filaY + pillH * .8);
+      }
+      // tarjeta roja en la esquina: junto a la línea del jugador expulsado
+      [[a.jugador_id, filaY - 6], [sub?.jugador_entra_id, filaY + pillH - 20]].forEach(([jid, ty]) => {
+        if(jid && incs.some(i => i.tipo === 'expulsion' && i.jugador_id === jid)) dibujarTarjetaRoja(ctx, px + pillW - 12, ty, 18, 26);
+      });
       px += pillW + 8;
     });
   });
@@ -2214,6 +2395,46 @@ function dibujarNoConvocados(ctx, noConv, x, y, w){
   return 16 + ls.length * 28;
 }
 
+function dibujarTarjetaRoja(ctx, x, y, w, h){
+  ctx.save();
+  ctx.translate(x + w / 2, y + h / 2); ctx.rotate(0.18);
+  ctx.fillStyle = '#dc2626'; trazoRedondeado(ctx, -w / 2, -h / 2, w, h, 3); ctx.fill();
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.restore();
+}
+/* Franja a todo el ancho con las expulsiones y sustituciones, encima de los campos.
+   Con soloMedir = true no pinta nada y devuelve el alto que va a ocupar. */
+function dibujarIncidencias(ctx, cuartos, x, y, w, soloMedir){
+  const items = [];
+  cuartos.slice().sort((a,b) => a.numero - b.numero).forEach(c => (c.incidencias || []).forEach(i => items.push({ c: c.numero, i })));
+  if(!items.length) return 0;
+  const cols = items.length > 1 ? 2 : 1, filas = Math.ceil(items.length / cols), paso = 34;
+  const alto = 52 + filas * paso + 6;
+  if(soloMedir) return alto;
+  ctx.save();
+  ctx.fillStyle = '#fef2f2'; trazoRedondeado(ctx, x, y, w, alto, 14); ctx.fill();
+  ctx.strokeStyle = '#fecaca'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  ctx.font = `34px ${FUENTE_TITULO}`;
+  textoCartel(ctx, 'INCIDENCIAS', x + 18, y + 38, '#b91c1c', null, 0, false);
+  const colW = (w - 36) / cols;
+  items.forEach(({ c, i }, k) => {
+    const col = Math.floor(k / filas), fila = k % filas;
+    const ix = x + 18 + col * colW, iy = y + 52 + fila * paso + 22;
+    if(i.tipo === 'expulsion') dibujarTarjetaRoja(ctx, ix + 4, iy - 21, 17, 24);
+    else {
+      ctx.textBaseline = 'alphabetic'; ctx.font = 'bold 30px system-ui, sans-serif'; ctx.fillStyle = '#15803d';
+      ctx.fillText('⇄', ix, iy + 1);
+    }
+    const txt = `C${c} · ${textoIncidencia(i)}`;
+    ctx.fillStyle = '#1f2430';
+    ctx.font = `${fuenteAjustada(ctx, txt, 'system-ui, sans-serif', 25, 17, colW - 50)}px system-ui, sans-serif`;
+    ctx.fillText(recortarTexto(ctx, txt, colW - 50), ix + 40, iy);
+  });
+  ctx.restore();
+  return alto;
+}
+
 /* ---------- página de un partido ----------
    Dos plantillas según la orientación de la imagen del partido:
    · horizontal (o sin imagen): imagen a todo el ancho arriba; debajo, a la izquierda
@@ -2246,7 +2467,9 @@ function dibujarPaginaPartido(seccion, p, cuartos, noConv, imgCartel, conv, indi
   if(hayConv && conv.grupos) noConv = null; // los ausentes ya salen en la hoja de convocatoria
   const yTop = 100;
   const CAMPO_MIN = 330;
-  const zonaMax = finY - (2 * CAMPO_MIN + gap) - yTop - 20; // alto máximo de la zona superior
+  const altoInc = dibujarIncidencias(ctx, cuartos, 0, 0, anchoUtil, true);
+  const reservaInc = altoInc ? altoInc + 16 : 0;
+  const zonaMax = finY - (2 * CAMPO_MIN + gap) - yTop - 20 - reservaInc; // alto máximo de la zona superior
   const dibujaConv = (cx, cy, cw, ch) => conv.modo === 'imagen'
     ? dibujarConvocatoriaImagen(ctx, conv.img, cx, cy, cw, ch, rotConv)
     : dibujarConvocatoriaManuscrita(ctx, conv.grupos || conv.texto, cx, cy, cw, ch, rotConv, semilla ^ 0x9e3779b9);
@@ -2255,7 +2478,7 @@ function dibujarPaginaPartido(seccion, p, cuartos, noConv, imgCartel, conv, indi
   if(!vertical){
     let y = yTop;
     if(imgCartel){
-      const rc = dibujarImagenPartido(ctx, imgCartel, mx, y, anchoUtil, hayConv ? 340 : 470, rotImg, 'centro');
+      const rc = dibujarImagenPartido(ctx, imgCartel, mx, y, anchoUtil, (hayConv ? 340 : 470) - reservaInc, rotImg, 'centro');
       y += rc.h + 30;
     } else {
       ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
@@ -2318,6 +2541,10 @@ function dibujarPaginaPartido(seccion, p, cuartos, noConv, imgCartel, conv, indi
   }
 
   // 4 campos (2 × 2) con el espacio que queda
+  if(altoInc){
+    dibujarIncidencias(ctx, cuartos, mx, yFin + 10, anchoUtil, false);
+    yFin += reservaInc;
+  }
   const y0 = yFin + 16;
   const celdaW = (anchoUtil - gap) / 2;
   const celdaH = (finY - y0 - gap) / 2;
@@ -2483,19 +2710,28 @@ async function cargarEstadisticas(){
   const { data: goles } = await sb
     .from('alevin_d_goles')
     .select('jugador_id, asistente_id');
-  return { alineaciones: alineaciones || [], goles: goles || [] };
+  const { data: incidencias } = await consultaIncidencias();
+  return { alineaciones: alineaciones || [], goles: goles || [], incidencias: incidencias || [] };
 }
-function calcularEstadisticasJugadores(alineaciones, goles){
+function calcularEstadisticasJugadores(alineaciones, goles, incidencias){
   const stats = {};
   function obtener(jid){
-    if(!stats[jid]) stats[jid] = { cuartosJugados: new Set(), goles: 0, asistencias: 0, cuartosPortero: new Set(), golesEncajados: 0 };
+    if(!stats[jid]) stats[jid] = { cuartosJugados: 0, goles: 0, asistencias: 0, cuartosPortero: 0, golesEncajados: 0 };
     return stats[jid];
   }
   alineaciones.forEach(a => {
     const s = obtener(a.jugador_id);
-    s.cuartosJugados.add(a.cuarto_id);
+    const sub = (incidencias || []).find(i => i.tipo === 'sustitucion' && i.cuarto_id === a.cuarto_id && i.jugador_id === a.jugador_id);
+    const parte = sub ? 0.5 : 1;
+    s.cuartosJugados += parte;
+    if(sub){
+      const e = obtener(sub.jugador_entra_id);
+      e.cuartosJugados += 0.5;
+      if(a.linea === 'portero') e.cuartosPortero += 0.5;
+    }
     if(a.linea === 'portero'){
-      s.cuartosPortero.add(a.cuarto_id);
+      s.cuartosPortero += parte;
+      // no se sabe en qué momento llegó cada gol: los encajados son del portero que empezó
       const gr = a.alevin_d_cuartos?.goles_rival;
       if(gr != null) s.golesEncajados += gr;
     }
@@ -2509,18 +2745,18 @@ function calcularEstadisticasJugadores(alineaciones, goles){
 async function renderEstadisticas(){
   const main = document.getElementById('main');
   main.innerHTML = '<p class="muted">Calculando estadísticas…</p>';
-  const { alineaciones, goles } = await cargarEstadisticas();
-  const stats = calcularEstadisticasJugadores(alineaciones, goles);
+  const { alineaciones, goles, incidencias } = await cargarEstadisticas();
+  const stats = calcularEstadisticasJugadores(alineaciones, goles, incidencias);
   const filas = JUGADORES
     .slice()
     .sort((a,b) => (b.activo - a.activo) || a.nombre.localeCompare(b.nombre))
     .map(j => {
       const s = stats[j.id];
       if(!s && !j.activo) return ''; // ocultar bajas sin ningún dato histórico
-      const cuartosJugados = s ? s.cuartosJugados.size : 0;
-      const cuartosPortero = s ? s.cuartosPortero.size : 0;
+      const cuartosJugados = textoCuartos(s ? s.cuartosJugados : 0);
+      const cuartosPortero = s ? s.cuartosPortero : 0;
       const portero = cuartosPortero
-        ? `${cuartosPortero} <span class="muted">(${s.golesEncajados} encajados)</span>`
+        ? `${textoCuartos(cuartosPortero)} <span class="muted">(${s.golesEncajados} encajados)</span>`
         : '—';
       return `<tr>
         <td>${j.dorsal ?? '-'}</td>
