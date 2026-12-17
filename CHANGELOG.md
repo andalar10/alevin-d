@@ -2,6 +2,15 @@
 
 Histórico funcional del proyecto (qué cambia para el usuario, no detalles técnicos de implementación).
 
+## 2026-12-08 — La app se puede instalar en el móvil (PWA)
+
+- **Instalable con icono propio**: Alevín D se puede añadir a la pantalla de inicio y se abre a pantalla completa, sin la barra del navegador, como una app más. El icono es un balón de fútbol sobre el azul de la app, con una "D".
+  - **Android (Chrome)**: menú ⋮ → "Instalar aplicación" (o "Añadir a la pantalla de inicio").
+  - **iPhone (Safari)**: botón Compartir → "Añadir a pantalla de inicio".
+- **Se actualiza sola**: al publicar una versión nueva, la app la coge la siguiente vez que se abre con conexión; no hay que reinstalar nada.
+- **Abre sin conexión, pero sin datos**: sin cobertura (p.ej. en un campo con mala señal) la app arranca y enseña la pantalla de acceso, pero los datos, el login y las fotos siguen necesitando internet — nada de la base de datos se guarda en el móvil.
+- No cambia ninguna funcionalidad existente.
+
 ## 2026-11-29 — Expulsiones y sustituciones en un cuarto
 
 - **Nuevo bloque "🚨 Incidencias de este cuarto"** en cada cuarto (disponible con la alineación ya guardada), para anotar:
