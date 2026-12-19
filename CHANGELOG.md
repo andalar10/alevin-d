@@ -2,6 +2,13 @@
 
 Histórico funcional del proyecto (qué cambia para el usuario, no detalles técnicos de implementación).
 
+## 2026-12-19 (3) — Detalle de estadísticas por jugador
+
+- **Pulsa el nombre de un jugador en Estadísticas** para abrir su detalle (botón "← Volver a la plantilla" para regresar). Usa los mismos botones de filtro (Liga por defecto, Pretemporada, Todos…).
+- **Partidos jugados**: fecha, rival (casa/fuera), tipo, resultado con G/E/P, los cuartos en que jugó (C1–C4, con ½ si fue medio cuarto por una sustitución) y los goles que marcó en ese partido.
+- **Rendimiento del equipo según juegue o no**: por cuartos con marcador anotado, cuartos ganados-empatados-perdidos, goles a favor y en contra, diferencia y diferencia por cuarto en tres casos: *con él en el campo*, *sin él en partidos que sí jugó* (rotaciones dentro del mismo partido, la comparación más justa) y *sin él en partidos que no jugó*.
+- **Goles: contra quién**: total de goles, resumen por rival y desglose partido a partido con el cuarto en que marcó.
+
 ## 2026-12-19 (2) — Partidos jugados en Estadísticas
 
 - **Nueva columna "Partidos jugados"** en la tabla de Estadísticas, junto a los cuartos jugados. Cuenta los partidos en los que el jugador ha jugado al menos un cuarto (también si entró en una sustitución), respetando el filtro activo (Liga, Pretemporada, Todos…). Convocado pero sin jugar no cuenta.

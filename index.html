@@ -2713,6 +2713,7 @@ function renderLibro(){
    todo se está guardando correctamente.
    ============================================================ */
 let DATOS_ESTADISTICAS = null;      // se carga una vez; cambiar el filtro no vuelve a consultar
+let JUGADOR_ESTADISTICAS = null;    // id del jugador cuyo detalle se está viendo (null = tabla general)
 let FILTRO_ESTADISTICAS = null;     // 'todos' o id de tipo de partido; null = por defecto (Liga)
 async function cargarEstadisticas(){
   const { data: alineaciones } = await sb
@@ -2723,7 +2724,7 @@ async function cargarEstadisticas(){
     .select('jugador_id, asistente_id, cuarto_id');
   const { data: cuartos } = await sb
     .from('alevin_d_cuartos')
-    .select('id, partido_id');
+    .select('id, partido_id, numero, goles_equipo, goles_rival');
   const { data: incidencias } = await consultaIncidencias();
   return { alineaciones: alineaciones || [], goles: goles || [], cuartos: cuartos || [], incidencias: incidencias || [] };
 }
@@ -2734,7 +2735,7 @@ function filtroEstadisticasActual(){
 }
 function elegirFiltroEstadisticas(valor){
   FILTRO_ESTADISTICAS = (valor === 'todos') ? 'todos' : parseInt(valor);
-  renderEstadisticas(true);
+  if(JUGADOR_ESTADISTICAS !== null) renderEstadisticasJugador(); else renderEstadisticas(true);
 }
 function calcularEstadisticasJugadores(alineaciones, goles, incidencias, partidoDeCuarto){
   const stats = {};
@@ -2769,6 +2770,7 @@ function calcularEstadisticasJugadores(alineaciones, goles, incidencias, partido
   return stats;
 }
 async function renderEstadisticas(usarCache){
+  JUGADOR_ESTADISTICAS = null;
   const main = document.getElementById('main');
   if(!usarCache || !DATOS_ESTADISTICAS){
     main.innerHTML = '<p class="muted">Calculando estadísticas…</p>';
@@ -2793,13 +2795,7 @@ async function renderEstadisticas(usarCache){
   );
   const nPartidos = PARTIDOS.filter(p => filtro === 'todos' || p.tipo_partido_id === filtro).length;
 
-  // Botones de filtro: primero la liga, luego el resto de tipos, y "Todos" al final
-  const tiposOrdenados = TIPOS_PARTIDO.slice().sort((a,b) => (/^liga/i.test(b.nombre) - /^liga/i.test(a.nombre)) || a.id - b.id);
-  const botones = tiposOrdenados.map(t =>
-    `<button type="button" class="btn ${filtro === t.id ? '' : 'sec'}" onclick="elegirFiltroEstadisticas('${t.id}')">${t.nombre}</button>`
-  ).concat(
-    `<button type="button" class="btn ${filtro === 'todos' ? '' : 'sec'}" onclick="elegirFiltroEstadisticas('todos')">Todos</button>`
-  ).join('');
+  const botones = botonesFiltroEstadisticas(filtro);
   const nombreFiltro = filtro === 'todos' ? 'todos los partidos' : (TIPOS_PARTIDO.find(t => t.id === filtro)?.nombre ?? '');
 
   const filas = JUGADORES
@@ -2815,7 +2811,7 @@ async function renderEstadisticas(usarCache){
         : '—';
       return `<tr>
         <td>${j.dorsal ?? '-'}</td>
-        <td>${nombreConAlias(j)}${!j.activo ? ' <span class="badge">baja</span>' : ''}</td>
+        <td><a href="#" onclick="verEstadisticasJugador('${j.id}'); return false;">${nombreConAlias(j)}</a>${!j.activo ? ' <span class="badge">baja</span>' : ''}</td>
         <td>${s ? s.partidos.size : 0}</td>
         <td>${cuartosJugados}</td>
         <td>${s ? s.goles : 0}</td>
@@ -2827,11 +2823,150 @@ async function renderEstadisticas(usarCache){
     <div class="card">
       <h2>Estadísticas de la plantilla</h2>
       <div class="chips" style="gap:8px;margin:8px 0;">${botones}</div>
-      <p class="muted">Mostrando: <strong>${nombreFiltro}</strong> · ${nPartidos} partido${nPartidos === 1 ? '' : 's'}. Calculadas a partir de los cuartos y goles ya guardados — también sirve para comprobar de un vistazo que todo se está registrando bien.</p>
+      <p class="muted">Mostrando: <strong>${nombreFiltro}</strong> · ${nPartidos} partido${nPartidos === 1 ? '' : 's'}. Calculadas a partir de los cuartos y goles ya guardados. Pulsa el nombre de un jugador para ver su detalle.</p>
       <div class="tabla-wrap"><table>
         <thead><tr><th>Dorsal</th><th>Jugador</th><th>Partidos jugados</th><th>Cuartos jugados</th><th>Goles</th><th>Asistencias</th><th>De portero (encajados)</th></tr></thead>
         <tbody>${filas || '<tr><td colspan="7" class="muted">Sin datos todavía.</td></tr>'}</tbody>
       </table></div>
+    </div>`;
+}
+
+function botonesFiltroEstadisticas(filtro){
+  // primero la liga, luego el resto de tipos, y "Todos" al final
+  const tiposOrdenados = TIPOS_PARTIDO.slice().sort((a,b) => (/^liga/i.test(b.nombre) - /^liga/i.test(a.nombre)) || a.id - b.id);
+  return tiposOrdenados.map(t =>
+    `<button type="button" class="btn ${filtro === t.id ? '' : 'sec'}" onclick="elegirFiltroEstadisticas('${t.id}')">${t.nombre}</button>`
+  ).concat(
+    `<button type="button" class="btn ${filtro === 'todos' ? '' : 'sec'}" onclick="elegirFiltroEstadisticas('todos')">Todos</button>`
+  ).join('');
+}
+function verEstadisticasJugador(id){ JUGADOR_ESTADISTICAS = id; renderEstadisticasJugador(); }
+function volverEstadisticas(){ renderEstadisticas(true); }
+
+function resumenRendimientoCuartos(lista){
+  const r = { n: lista.length, ge: 0, gr: 0, g: 0, e: 0, p: 0 };
+  lista.forEach(c => {
+    r.ge += c.goles_equipo; r.gr += c.goles_rival;
+    if(c.goles_equipo > c.goles_rival) r.g++; else if(c.goles_equipo < c.goles_rival) r.p++; else r.e++;
+  });
+  return r;
+}
+function filaRendimientoCuartos(titulo, r){
+  if(!r.n) return `<tr><td>${titulo}</td><td colspan="6" class="muted">Sin cuartos con resultado</td></tr>`;
+  const firmado = n => (n > 0 ? '+' : '') + n.toLocaleString('es-ES', { maximumFractionDigits: 2 });
+  const dif = r.ge - r.gr;
+  return `<tr><td>${titulo}</td><td>${r.n}</td><td>${r.g}-${r.e}-${r.p}</td><td>${r.ge}</td><td>${r.gr}</td><td>${firmado(dif)}</td><td>${firmado(dif / r.n)}</td></tr>`;
+}
+function renderEstadisticasJugador(){
+  const main = document.getElementById('main');
+  const jid = String(JUGADOR_ESTADISTICAS);
+  const j = JUGADORES.find(x => String(x.id) === jid);
+  if(!j || !DATOS_ESTADISTICAS){ renderEstadisticas(); return; }
+  const { alineaciones, goles, cuartos, incidencias } = DATOS_ESTADISTICAS;
+  const filtro = filtroEstadisticasActual();
+  const nombreFiltro = filtro === 'todos' ? 'todos los partidos' : (TIPOS_PARTIDO.find(t => t.id === filtro)?.nombre ?? '');
+
+  const partidoPorId = {};
+  PARTIDOS.forEach(p => { partidoPorId[p.id] = p; });
+  const cuartosF = cuartos.filter(c => {
+    const p = partidoPorId[c.partido_id];
+    return p && (filtro === 'todos' || p.tipo_partido_id === filtro);
+  });
+  const idsF = new Set(cuartosF.map(c => c.id));
+
+  // fracción de cada cuarto que ha jugado este jugador (1, o 0,5 si hubo sustitución)
+  const part = {};
+  alineaciones.forEach(a => { if(String(a.jugador_id) === jid && idsF.has(a.cuarto_id)) part[a.cuarto_id] = 1; });
+  incidencias.forEach(i => {
+    if(i.tipo !== 'sustitucion' || !idsF.has(i.cuarto_id)) return;
+    if(String(i.jugador_id) === jid || String(i.jugador_entra_id) === jid) part[i.cuarto_id] = 0.5;
+  });
+  const partidosJugados = new Set();
+  cuartosF.forEach(c => { if(part[c.id]) partidosJugados.add(c.partido_id); });
+
+  // rendimiento del equipo con y sin él (solo cuartos con marcador anotado)
+  const conMarcador = c => c.goles_equipo != null && c.goles_rival != null;
+  const con = [], sinMismos = [], sinOtros = [];
+  cuartosF.filter(conMarcador).forEach(c => {
+    if(part[c.id]) con.push(c);
+    else if(partidosJugados.has(c.partido_id)) sinMismos.push(c);
+    else sinOtros.push(c);
+  });
+
+  // partidos jugados, con rival, cuartos y goles
+  const cuartosPorPartido = {};
+  cuartosF.forEach(c => { (cuartosPorPartido[c.partido_id] ||= []).push(c); });
+  const cuartoPorId = {};
+  cuartos.forEach(c => { cuartoPorId[c.id] = c; });
+  const golesJ = goles.filter(g => String(g.jugador_id) === jid && idsF.has(g.cuarto_id));
+  const golesPorPartido = {};
+  golesJ.forEach(g => { const pid = cuartoPorId[g.cuarto_id].partido_id; (golesPorPartido[pid] ||= []).push(g); });
+  const porFecha = (a, b) => (a.fecha || '').localeCompare(b.fecha || '') || (a.hora || '').localeCompare(b.hora || '');
+  const fechaCorta = f => f ? new Date(f + 'T00:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: '2-digit' }) : '';
+
+  const filasPartidos = [...partidosJugados].map(id => partidoPorId[id]).sort(porFecha).map(p => {
+    const cs = (cuartosPorPartido[p.id] || []).slice().sort((a,b) => a.numero - b.numero);
+    const jugados = cs.filter(c => part[c.id]).map(c => `C${c.numero}${part[c.id] === 0.5 ? '½' : ''}`).join(' ');
+    const r = resultadoPartidoLibro(p, cs);
+    const resultado = r.ok ? textoMarcador(p, r.ge, r.gr) : '—';
+    const letra = !r.ok ? '' : (r.ge > r.gr ? ' <span class="badge liga">G</span>' : r.ge < r.gr ? ' <span class="badge" style="background:#fee2e2;color:#b91c1c;">P</span>' : ' <span class="badge">E</span>');
+    const ng = (golesPorPartido[p.id] || []).length;
+    return `<tr>
+      <td>${fechaCorta(p.fecha)}</td>
+      <td>${p.rival ?? ''} <span class="muted">(${p.condicion ?? ''})</span></td>
+      <td>${p.alevin_d_tipos_partido?.nombre ?? ''}</td>
+      <td>${resultado}${letra}</td>
+      <td>${jugados}</td>
+      <td>${ng || '—'}</td>
+    </tr>`;
+  }).join('');
+
+  // goles: contra quién, partido a partido, y total por rival
+  const filasGoles = Object.keys(golesPorPartido).map(id => partidoPorId[id]).sort(porFecha).map(p => {
+    const lista = golesPorPartido[p.id];
+    const nPorCuarto = {};
+    lista.forEach(g => { const n = cuartoPorId[g.cuarto_id].numero; nPorCuarto[n] = (nPorCuarto[n] || 0) + 1; });
+    const cuartosGol = Object.keys(nPorCuarto).sort().map(n => `C${n}${nPorCuarto[n] > 1 ? ' ×' + nPorCuarto[n] : ''}`).join(', ');
+    return `<tr><td>${fechaCorta(p.fecha)}</td><td>${p.rival ?? ''}</td><td><strong>${lista.length}</strong></td><td>${cuartosGol}</td></tr>`;
+  }).join('');
+  const porRival = {};
+  Object.keys(golesPorPartido).forEach(id => {
+    const r = partidoPorId[id].rival ?? '—';
+    porRival[r] = (porRival[r] || 0) + golesPorPartido[id].length;
+  });
+  const resumenRival = Object.entries(porRival).sort((a,b) => b[1] - a[1]).map(([r, n]) => `${r} (${n})`).join(' · ');
+
+  main.innerHTML = `
+    <div class="card">
+      <button type="button" class="btn sec" onclick="volverEstadisticas()">← Volver a la plantilla</button>
+      <h2 style="margin-top:12px;">${nombreConAlias(j)}${j.dorsal != null ? ` <span class="muted">· dorsal ${j.dorsal}</span>` : ''}</h2>
+      <div class="chips" style="gap:8px;margin:8px 0;">${botonesFiltroEstadisticas(filtro)}</div>
+      <p class="muted">Mostrando: <strong>${nombreFiltro}</strong> · ${partidosJugados.size} partido${partidosJugados.size === 1 ? '' : 's'} jugado${partidosJugados.size === 1 ? '' : 's'}.</p>
+
+      <h3>Partidos jugados</h3>
+      <div class="tabla-wrap"><table>
+        <thead><tr><th>Fecha</th><th>Rival</th><th>Tipo</th><th>Resultado</th><th>Cuartos</th><th>Goles</th></tr></thead>
+        <tbody>${filasPartidos || '<tr><td colspan="6" class="muted">No ha jugado ningún partido con este filtro.</td></tr>'}</tbody>
+      </table></div>
+      <p class="muted">Cuartos: C1–C4; "½" = jugó medio cuarto por una sustitución.</p>
+
+      <h3>Rendimiento del equipo según juegue o no</h3>
+      <div class="tabla-wrap"><table>
+        <thead><tr><th></th><th>Cuartos</th><th>G-E-P</th><th>GF</th><th>GC</th><th>Dif.</th><th>Dif./cuarto</th></tr></thead>
+        <tbody>
+          ${filaRendimientoCuartos('Con él en el campo', resumenRendimientoCuartos(con))}
+          ${filaRendimientoCuartos('Sin él, en partidos que jugó', resumenRendimientoCuartos(sinMismos))}
+          ${filaRendimientoCuartos('Sin él, en partidos que no jugó', resumenRendimientoCuartos(sinOtros))}
+        </tbody>
+      </table></div>
+      <p class="muted">Por cuartos con marcador anotado. G-E-P = cuartos ganados, empatados y perdidos; GF/GC = goles a favor y en contra del equipo; "con él" incluye los cuartos en que jugó solo la mitad.</p>
+
+      <h3>Goles: contra quién</h3>
+      ${golesJ.length ? `<p><strong>${golesJ.length}</strong> gol${golesJ.length === 1 ? '' : 'es'}: ${resumenRival}</p>
+      <div class="tabla-wrap"><table>
+        <thead><tr><th>Fecha</th><th>Rival</th><th>Goles</th><th>Cuarto</th></tr></thead>
+        <tbody>${filasGoles}</tbody>
+      </table></div>` : '<p class="muted">Sin goles con este filtro.</p>'}
     </div>`;
 }
 
