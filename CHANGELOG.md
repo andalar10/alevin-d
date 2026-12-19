@@ -2,6 +2,12 @@
 
 Histórico funcional del proyecto (qué cambia para el usuario, no detalles técnicos de implementación).
 
+## 2026-12-19 (4) — Ordenar la tabla de estadísticas por cualquier columna
+
+- **Pulsa el título de una columna** (Dorsal, Jugador, Partidos jugados, Cuartos jugados, Goles, Asistencias o De portero) para ordenar la tabla por ella; una flecha ▲/▼ indica la columna y el sentido activos.
+- El primer clic ordena de mayor a menor en las columnas numéricas (los que más tienen, arriba) y de menor a mayor en Dorsal y Jugador; un segundo clic invierte el orden. En "De portero" se ordena por cuartos de portero y, a igualdad, por goles encajados.
+- Los empates se resuelven por orden alfabético, los jugadores de baja van siempre al final y los que no tienen dorsal quedan detrás de los que sí. Sin pulsar nada, se mantiene el orden alfabético de antes. El orden elegido se conserva al cambiar de filtro o volver desde el detalle de un jugador.
+
 ## 2026-12-19 (3) — Detalle de estadísticas por jugador
 
 - **Pulsa el nombre de un jugador en Estadísticas** para abrir su detalle (botón "← Volver a la plantilla" para regresar). Usa los mismos botones de filtro (Liga por defecto, Pretemporada, Todos…).

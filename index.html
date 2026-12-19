@@ -2713,6 +2713,7 @@ function renderLibro(){
    todo se está guardando correctamente.
    ============================================================ */
 let DATOS_ESTADISTICAS = null;      // se carga una vez; cambiar el filtro no vuelve a consultar
+let ORDEN_ESTADISTICAS = { col: null, dir: 1 };   // col null = orden por defecto (alfabético)
 let JUGADOR_ESTADISTICAS = null;    // id del jugador cuyo detalle se está viendo (null = tabla general)
 let FILTRO_ESTADISTICAS = null;     // 'todos' o id de tipo de partido; null = por defecto (Liga)
 async function cargarEstadisticas(){
@@ -2798,34 +2799,57 @@ async function renderEstadisticas(usarCache){
   const botones = botonesFiltroEstadisticas(filtro);
   const nombreFiltro = filtro === 'todos' ? 'todos los partidos' : (TIPOS_PARTIDO.find(t => t.id === filtro)?.nombre ?? '');
 
-  const filas = JUGADORES
-    .slice()
-    .sort((a,b) => (b.activo - a.activo) || a.nombre.localeCompare(b.nombre))
-    .map(j => {
-      const s = stats[j.id];
-      if(!s && !j.activo) return ''; // ocultar bajas sin ningún dato en este filtro
-      const cuartosJugados = textoCuartos(s ? s.cuartosJugados : 0);
-      const cuartosPortero = s ? s.cuartosPortero : 0;
-      const portero = cuartosPortero
-        ? `${textoCuartos(cuartosPortero)} <span class="muted">(${s.golesEncajados} encajados)</span>`
-        : '—';
-      return `<tr>
+  // una fila por jugador, con el valor numérico/texto por el que se puede ordenar cada columna
+  const registros = JUGADORES.map(j => {
+    const s = stats[j.id];
+    if(!s && !j.activo) return null; // ocultar bajas sin ningún dato en este filtro
+    return { j, s,
+      v: {
+        dorsal: j.dorsal,
+        jugador: j.nombre,
+        partidos: s ? s.partidos.size : 0,
+        cuartos: s ? s.cuartosJugados : 0,
+        goles: s ? s.goles : 0,
+        asistencias: s ? s.asistencias : 0,
+        portero: s ? s.cuartosPortero + s.golesEncajados / 1000 : 0   // desempate: más encajados
+      } };
+  }).filter(Boolean);
+  const col = ORDEN_ESTADISTICAS.col, dir = ORDEN_ESTADISTICAS.dir;
+  registros.sort((x, y) => {
+    if(x.j.activo !== y.j.activo) return y.j.activo - x.j.activo;          // las bajas siempre al final
+    if(col){
+      const a = x.v[col], b = y.v[col];
+      if(a == null && b != null) return 1;                                  // sin dato (p.ej. dorsal) al final
+      if(b == null && a != null) return -1;
+      const c = typeof a === 'string' ? a.localeCompare(b) : (a - b);
+      if(c) return c * dir;
+    }
+    return x.j.nombre.localeCompare(y.j.nombre);
+  });
+  const filas = registros.map(({ j, s }) => {
+    const cuartosPortero = s ? s.cuartosPortero : 0;
+    const portero = cuartosPortero
+      ? `${textoCuartos(cuartosPortero)} <span class="muted">(${s.golesEncajados} encajados)</span>`
+      : '—';
+    return `<tr>
         <td>${j.dorsal ?? '-'}</td>
         <td><a href="#" onclick="verEstadisticasJugador('${j.id}'); return false;">${nombreConAlias(j)}</a>${!j.activo ? ' <span class="badge">baja</span>' : ''}</td>
         <td>${s ? s.partidos.size : 0}</td>
-        <td>${cuartosJugados}</td>
+        <td>${textoCuartos(s ? s.cuartosJugados : 0)}</td>
         <td>${s ? s.goles : 0}</td>
         <td>${s ? s.asistencias : 0}</td>
         <td>${portero}</td>
       </tr>`;
-    }).join('');
+  }).join('');
+  const cabecera = [['dorsal','Dorsal'],['jugador','Jugador'],['partidos','Partidos jugados'],['cuartos','Cuartos jugados'],['goles','Goles'],['asistencias','Asistencias'],['portero','De portero (encajados)']]
+    .map(([k, t]) => `<th style="cursor:pointer;white-space:nowrap;user-select:none;" onclick="ordenarEstadisticas('${k}')">${t}${col === k ? (dir === 1 ? ' ▲' : ' ▼') : ''}</th>`).join('');
   main.innerHTML = `
     <div class="card">
       <h2>Estadísticas de la plantilla</h2>
       <div class="chips" style="gap:8px;margin:8px 0;">${botones}</div>
-      <p class="muted">Mostrando: <strong>${nombreFiltro}</strong> · ${nPartidos} partido${nPartidos === 1 ? '' : 's'}. Calculadas a partir de los cuartos y goles ya guardados. Pulsa el nombre de un jugador para ver su detalle.</p>
+      <p class="muted">Mostrando: <strong>${nombreFiltro}</strong> · ${nPartidos} partido${nPartidos === 1 ? '' : 's'}. Calculadas a partir de los cuartos y goles ya guardados. Pulsa el nombre de un jugador para ver su detalle, o el título de una columna para ordenar.</p>
       <div class="tabla-wrap"><table>
-        <thead><tr><th>Dorsal</th><th>Jugador</th><th>Partidos jugados</th><th>Cuartos jugados</th><th>Goles</th><th>Asistencias</th><th>De portero (encajados)</th></tr></thead>
+        <thead><tr>${cabecera}</tr></thead>
         <tbody>${filas || '<tr><td colspan="7" class="muted">Sin datos todavía.</td></tr>'}</tbody>
       </table></div>
     </div>`;
@@ -2839,6 +2863,12 @@ function botonesFiltroEstadisticas(filtro){
   ).concat(
     `<button type="button" class="btn ${filtro === 'todos' ? '' : 'sec'}" onclick="elegirFiltroEstadisticas('todos')">Todos</button>`
   ).join('');
+}
+function ordenarEstadisticas(col){
+  // primer clic: descendente en columnas numéricas (los mejores arriba), ascendente en dorsal y nombre; segundo clic: invierte
+  if(ORDEN_ESTADISTICAS.col === col) ORDEN_ESTADISTICAS.dir *= -1;
+  else ORDEN_ESTADISTICAS = { col, dir: (col === 'dorsal' || col === 'jugador') ? 1 : -1 };
+  renderEstadisticas(true);
 }
 function verEstadisticasJugador(id){ JUGADOR_ESTADISTICAS = id; renderEstadisticasJugador(); }
 function volverEstadisticas(){ renderEstadisticas(true); }
