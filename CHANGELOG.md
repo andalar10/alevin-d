@@ -2,6 +2,13 @@
 
 Histórico funcional del proyecto (qué cambia para el usuario, no detalles técnicos de implementación).
 
+## 2026-12-19 — Estadísticas filtradas por tipo de partido (Liga por defecto)
+
+- **La pestaña Estadísticas abre mostrando solo la liga.** Encima de la tabla hay un botón por cada tipo de partido (Liga, Pretemporada, Amistoso…) y un botón **Todos** para ver todo junto; el que está activo se ve resaltado.
+- Cuartos jugados, goles, asistencias y cuartos de portero (con goles encajados) se recalculan solo con los partidos del tipo elegido. Encima de la tabla se indica qué filtro está activo y de cuántos partidos salen los datos.
+- Cambiar de filtro es instantáneo (no vuelve a consultar la base de datos). Al volver a entrar en Estadísticas desde el menú se recalcula con lo último guardado, y se mantiene el filtro elegido mientras la app siga abierta; al reabrirla vuelve a empezar en Liga.
+- Los jugadores dados de baja solo aparecen si tienen datos en el filtro elegido.
+
 ## 2026-12-08 — La app se puede instalar en el móvil (PWA)
 
 - **Instalable con icono propio**: Alevín D se puede añadir a la pantalla de inicio y se abre a pantalla completa, sin la barra del navegador, como una app más. El icono es un balón de fútbol sobre el azul de la app, con una "D".

@@ -2712,15 +2712,29 @@ function renderLibro(){
    lo guardado en cada cuarto. Sirve también para comprobar que
    todo se está guardando correctamente.
    ============================================================ */
+let DATOS_ESTADISTICAS = null;      // se carga una vez; cambiar el filtro no vuelve a consultar
+let FILTRO_ESTADISTICAS = null;     // 'todos' o id de tipo de partido; null = por defecto (Liga)
 async function cargarEstadisticas(){
   const { data: alineaciones } = await sb
     .from('alevin_d_alineacion_cuarto')
     .select('jugador_id, linea, cuarto_id, alevin_d_cuartos(goles_rival)');
   const { data: goles } = await sb
     .from('alevin_d_goles')
-    .select('jugador_id, asistente_id');
+    .select('jugador_id, asistente_id, cuarto_id');
+  const { data: cuartos } = await sb
+    .from('alevin_d_cuartos')
+    .select('id, partido_id');
   const { data: incidencias } = await consultaIncidencias();
-  return { alineaciones: alineaciones || [], goles: goles || [], incidencias: incidencias || [] };
+  return { alineaciones: alineaciones || [], goles: goles || [], cuartos: cuartos || [], incidencias: incidencias || [] };
+}
+function filtroEstadisticasActual(){
+  if(FILTRO_ESTADISTICAS !== null) return FILTRO_ESTADISTICAS;
+  const liga = TIPOS_PARTIDO.find(t => /^liga/i.test(t.nombre));
+  return liga ? liga.id : 'todos';   // por defecto, solo la liga
+}
+function elegirFiltroEstadisticas(valor){
+  FILTRO_ESTADISTICAS = (valor === 'todos') ? 'todos' : parseInt(valor);
+  renderEstadisticas(true);
 }
 function calcularEstadisticasJugadores(alineaciones, goles, incidencias){
   const stats = {};
@@ -2751,17 +2765,43 @@ function calcularEstadisticasJugadores(alineaciones, goles, incidencias){
   });
   return stats;
 }
-async function renderEstadisticas(){
+async function renderEstadisticas(usarCache){
   const main = document.getElementById('main');
-  main.innerHTML = '<p class="muted">Calculando estadísticas…</p>';
-  const { alineaciones, goles, incidencias } = await cargarEstadisticas();
-  const stats = calcularEstadisticasJugadores(alineaciones, goles, incidencias);
+  if(!usarCache || !DATOS_ESTADISTICAS){
+    main.innerHTML = '<p class="muted">Calculando estadísticas…</p>';
+    DATOS_ESTADISTICAS = await cargarEstadisticas();
+  }
+  const { alineaciones, goles, cuartos, incidencias } = DATOS_ESTADISTICAS;
+  const filtro = filtroEstadisticasActual();
+
+  // Solo los cuartos de los partidos del tipo elegido (o todos)
+  const tipoDePartido = {};
+  PARTIDOS.forEach(p => { tipoDePartido[p.id] = p.tipo_partido_id; });
+  const cuartosValidos = new Set(cuartos
+    .filter(c => filtro === 'todos' || tipoDePartido[c.partido_id] === filtro)
+    .map(c => c.id));
+  const stats = calcularEstadisticasJugadores(
+    alineaciones.filter(a => cuartosValidos.has(a.cuarto_id)),
+    goles.filter(g => cuartosValidos.has(g.cuarto_id)),
+    incidencias.filter(i => cuartosValidos.has(i.cuarto_id))
+  );
+  const nPartidos = PARTIDOS.filter(p => filtro === 'todos' || p.tipo_partido_id === filtro).length;
+
+  // Botones de filtro: primero la liga, luego el resto de tipos, y "Todos" al final
+  const tiposOrdenados = TIPOS_PARTIDO.slice().sort((a,b) => (/^liga/i.test(b.nombre) - /^liga/i.test(a.nombre)) || a.id - b.id);
+  const botones = tiposOrdenados.map(t =>
+    `<button type="button" class="btn ${filtro === t.id ? '' : 'sec'}" onclick="elegirFiltroEstadisticas('${t.id}')">${t.nombre}</button>`
+  ).concat(
+    `<button type="button" class="btn ${filtro === 'todos' ? '' : 'sec'}" onclick="elegirFiltroEstadisticas('todos')">Todos</button>`
+  ).join('');
+  const nombreFiltro = filtro === 'todos' ? 'todos los partidos' : (TIPOS_PARTIDO.find(t => t.id === filtro)?.nombre ?? '');
+
   const filas = JUGADORES
     .slice()
     .sort((a,b) => (b.activo - a.activo) || a.nombre.localeCompare(b.nombre))
     .map(j => {
       const s = stats[j.id];
-      if(!s && !j.activo) return ''; // ocultar bajas sin ningún dato histórico
+      if(!s && !j.activo) return ''; // ocultar bajas sin ningún dato en este filtro
       const cuartosJugados = textoCuartos(s ? s.cuartosJugados : 0);
       const cuartosPortero = s ? s.cuartosPortero : 0;
       const portero = cuartosPortero
@@ -2779,7 +2819,8 @@ async function renderEstadisticas(){
   main.innerHTML = `
     <div class="card">
       <h2>Estadísticas de la plantilla</h2>
-      <p class="muted">Calculadas a partir de los cuartos y goles ya guardados — también sirve para comprobar de un vistazo que todo se está registrando bien.</p>
+      <div class="chips" style="gap:8px;margin:8px 0;">${botones}</div>
+      <p class="muted">Mostrando: <strong>${nombreFiltro}</strong> · ${nPartidos} partido${nPartidos === 1 ? '' : 's'}. Calculadas a partir de los cuartos y goles ya guardados — también sirve para comprobar de un vistazo que todo se está registrando bien.</p>
       <div class="tabla-wrap"><table>
         <thead><tr><th>Dorsal</th><th>Jugador</th><th>Cuartos jugados</th><th>Goles</th><th>Asistencias</th><th>De portero (encajados)</th></tr></thead>
         <tbody>${filas || '<tr><td colspan="6" class="muted">Sin datos todavía.</td></tr>'}</tbody>
