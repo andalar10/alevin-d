@@ -2736,20 +2736,23 @@ function elegirFiltroEstadisticas(valor){
   FILTRO_ESTADISTICAS = (valor === 'todos') ? 'todos' : parseInt(valor);
   renderEstadisticas(true);
 }
-function calcularEstadisticasJugadores(alineaciones, goles, incidencias){
+function calcularEstadisticasJugadores(alineaciones, goles, incidencias, partidoDeCuarto){
   const stats = {};
   function obtener(jid){
-    if(!stats[jid]) stats[jid] = { cuartosJugados: 0, goles: 0, asistencias: 0, cuartosPortero: 0, golesEncajados: 0 };
+    if(!stats[jid]) stats[jid] = { partidos: new Set(), cuartosJugados: 0, goles: 0, asistencias: 0, cuartosPortero: 0, golesEncajados: 0 };
     return stats[jid];
   }
   alineaciones.forEach(a => {
     const s = obtener(a.jugador_id);
+    const pid = partidoDeCuarto ? partidoDeCuarto[a.cuarto_id] : null;
+    if(pid != null) s.partidos.add(pid);
     const sub = (incidencias || []).find(i => i.tipo === 'sustitucion' && i.cuarto_id === a.cuarto_id && i.jugador_id === a.jugador_id);
     const parte = sub ? 0.5 : 1;
     s.cuartosJugados += parte;
     if(sub){
       const e = obtener(sub.jugador_entra_id);
       e.cuartosJugados += 0.5;
+      if(pid != null) e.partidos.add(pid);
       if(a.linea === 'portero') e.cuartosPortero += 0.5;
     }
     if(a.linea === 'portero'){
@@ -2777,13 +2780,16 @@ async function renderEstadisticas(usarCache){
   // Solo los cuartos de los partidos del tipo elegido (o todos)
   const tipoDePartido = {};
   PARTIDOS.forEach(p => { tipoDePartido[p.id] = p.tipo_partido_id; });
+  const partidoDeCuarto = {};
+  cuartos.forEach(c => { partidoDeCuarto[c.id] = c.partido_id; });
   const cuartosValidos = new Set(cuartos
     .filter(c => filtro === 'todos' || tipoDePartido[c.partido_id] === filtro)
     .map(c => c.id));
   const stats = calcularEstadisticasJugadores(
     alineaciones.filter(a => cuartosValidos.has(a.cuarto_id)),
     goles.filter(g => cuartosValidos.has(g.cuarto_id)),
-    incidencias.filter(i => cuartosValidos.has(i.cuarto_id))
+    incidencias.filter(i => cuartosValidos.has(i.cuarto_id)),
+    partidoDeCuarto
   );
   const nPartidos = PARTIDOS.filter(p => filtro === 'todos' || p.tipo_partido_id === filtro).length;
 
@@ -2810,6 +2816,7 @@ async function renderEstadisticas(usarCache){
       return `<tr>
         <td>${j.dorsal ?? '-'}</td>
         <td>${nombreConAlias(j)}${!j.activo ? ' <span class="badge">baja</span>' : ''}</td>
+        <td>${s ? s.partidos.size : 0}</td>
         <td>${cuartosJugados}</td>
         <td>${s ? s.goles : 0}</td>
         <td>${s ? s.asistencias : 0}</td>
@@ -2822,8 +2829,8 @@ async function renderEstadisticas(usarCache){
       <div class="chips" style="gap:8px;margin:8px 0;">${botones}</div>
       <p class="muted">Mostrando: <strong>${nombreFiltro}</strong> · ${nPartidos} partido${nPartidos === 1 ? '' : 's'}. Calculadas a partir de los cuartos y goles ya guardados — también sirve para comprobar de un vistazo que todo se está registrando bien.</p>
       <div class="tabla-wrap"><table>
-        <thead><tr><th>Dorsal</th><th>Jugador</th><th>Cuartos jugados</th><th>Goles</th><th>Asistencias</th><th>De portero (encajados)</th></tr></thead>
-        <tbody>${filas || '<tr><td colspan="6" class="muted">Sin datos todavía.</td></tr>'}</tbody>
+        <thead><tr><th>Dorsal</th><th>Jugador</th><th>Partidos jugados</th><th>Cuartos jugados</th><th>Goles</th><th>Asistencias</th><th>De portero (encajados)</th></tr></thead>
+        <tbody>${filas || '<tr><td colspan="7" class="muted">Sin datos todavía.</td></tr>'}</tbody>
       </table></div>
     </div>`;
 }

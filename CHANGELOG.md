@@ -2,6 +2,10 @@
 
 Histórico funcional del proyecto (qué cambia para el usuario, no detalles técnicos de implementación).
 
+## 2026-12-19 (2) — Partidos jugados en Estadísticas
+
+- **Nueva columna "Partidos jugados"** en la tabla de Estadísticas, junto a los cuartos jugados. Cuenta los partidos en los que el jugador ha jugado al menos un cuarto (también si entró en una sustitución), respetando el filtro activo (Liga, Pretemporada, Todos…). Convocado pero sin jugar no cuenta.
+
 ## 2026-12-19 — Estadísticas filtradas por tipo de partido (Liga por defecto)
 
 - **La pestaña Estadísticas abre mostrando solo la liga.** Encima de la tabla hay un botón por cada tipo de partido (Liga, Pretemporada, Amistoso…) y un botón **Todos** para ver todo junto; el que está activo se ve resaltado.
