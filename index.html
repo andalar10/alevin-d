@@ -59,6 +59,8 @@
   .muted{color:#777;font-size:13px;}
   .volver{background:none;border:none;color:var(--azul);cursor:pointer;font-size:14px;margin-bottom:10px;padding:0;}
   .tabla-wrap{overflow-x:auto;}
+  /* estadísticas: la columna del nombre se queda fija al desplazar la tabla hacia la derecha */
+  .tabla-estad th:nth-child(2), .tabla-estad td:nth-child(2){position:sticky;left:0;z-index:1;background:#fff;box-shadow:2px 0 3px -2px rgba(0,0,0,.3);}
   .spinner{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:girar .6s linear infinite;vertical-align:middle;margin-right:6px;opacity:.85;}
   @keyframes girar{to{transform:rotate(360deg);}}
   .campo{background:linear-gradient(#1f8a3d,#166b30);border-radius:8px;padding:10px 6px;margin-bottom:10px;}
@@ -2848,7 +2850,7 @@ async function renderEstadisticas(usarCache){
       <h2>Estadísticas de la plantilla</h2>
       <div class="chips" style="gap:8px;margin:8px 0;">${botones}</div>
       <p class="muted">Mostrando: <strong>${nombreFiltro}</strong> · ${nPartidos} partido${nPartidos === 1 ? '' : 's'}. Calculadas a partir de los cuartos y goles ya guardados. Pulsa el nombre de un jugador para ver su detalle, o el título de una columna para ordenar.</p>
-      <div class="tabla-wrap"><table>
+      <div class="tabla-wrap"><table class="tabla-estad">
         <thead><tr>${cabecera}</tr></thead>
         <tbody>${filas || '<tr><td colspan="7" class="muted">Sin datos todavía.</td></tr>'}</tbody>
       </table></div>

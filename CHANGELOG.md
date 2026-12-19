@@ -2,6 +2,10 @@
 
 Histórico funcional del proyecto (qué cambia para el usuario, no detalles técnicos de implementación).
 
+## 2026-12-19 (5) — El nombre se queda fijo en la tabla de estadísticas
+
+- **La columna del jugador queda fija a la izquierda** al desplazar la tabla de Estadísticas hacia la derecha (en el móvil, donde no caben todas las columnas), de modo que siempre se ve de quién es cada fila. Una pequeña sombra la separa del resto.
+
 ## 2026-12-19 (4) — Ordenar la tabla de estadísticas por cualquier columna
 
 - **Pulsa el título de una columna** (Dorsal, Jugador, Partidos jugados, Cuartos jugados, Goles, Asistencias o De portero) para ordenar la tabla por ella; una flecha ▲/▼ indica la columna y el sentido activos.
