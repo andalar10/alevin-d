@@ -2,6 +2,12 @@
 
 Histórico funcional del proyecto (qué cambia para el usuario, no detalles técnicos de implementación).
 
+## 2026-12-22 (2) — Icono nuevo de la app
+
+- **El icono pasa a ser una "D" que es a la vez un campo de fútbol**, con su línea central y su círculo, en blanco y verde sobre el azul de la app. Sustituye al balón con la "D" debajo, que se leía mal en pequeño.
+- Cambia en la pantalla de inicio de Android y iPhone y en la pestaña del navegador. En iPhone puede hacer falta quitar la app de la pantalla de inicio y volver a añadirla; en Android se actualiza solo, aunque puede tardar.
+- El dibujo original está en `icons/icono.svg`, por si hay que generar otros tamaños.
+
 ## 2026-12-22 — Rediseño completo: marcador grande y adaptado a móvil, tablet, ordenador y TV
 
 - **Ficha del partido con marcador grande**: resultado, parciales de los 4 cuartos (al pulsar uno se abre ese cuarto) y goleadores, todo arriba. Después van la convocatoria y los cuartos; el resultado oficial, la imagen, el PDF y "Eliminar partido" pasan al bloque "Datos del partido", más abajo (en ordenador, a la derecha).
