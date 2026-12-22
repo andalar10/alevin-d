@@ -78,6 +78,14 @@ Se dibuja en canvas (A4 a 150 ppp) y se exporta con jsPDF. Una portada por secci
 
 El PDF de la convocatoria se procesa en el navegador con pdf.js (cargado bajo demanda desde cdnjs): captura de la 1ª página + texto (`getTextContent`); si no hay texto se usa Tesseract.js (OCR, cargado bajo demanda desde jsDelivr).
 
+## Diseño del libro (desde 2026-12-22)
+
+- `generarPaginasLibro` hace primero un plan de páginas (para que el índice sepa los números) y luego dibuja. Orden: `dibujarPortadaLibro`, `dibujarIndice`, `dibujarEquipo`, y por sección `dibujarPortadaSeccion`, `dibujarPaginaPartido` y `dibujarEstadisticasLibro`; al final, estadísticas globales y `dibujarFirmas`.
+- Colores por tipo en `TEMAS_LIBRO`; letra en `FUENTE_TITULO` (Barlow Condensed; sustituye a Bangers). Los textos se escriben con `escribir()`.
+- `dibujarPaginaPartido` tiene 6 composiciones: arriba / camposIzq / camposDer (imagen horizontal o sin imagen) e izq / centro / der (vertical).
+- La vista previa usa `ESCALA_LIBRO` 1 y el PDF 1,6 (unos 240 ppp). Páginas opcionales en `EXTRAS_LIBRO`.
+- Las consultas de Supabase devuelven como mucho 1000 filas: con unos 35 partidos la tabla de alineaciones lo supera y habrá que paginar `cargarDatosLibro` y `cargarEstadisticas`.
+
 ## Histórico de decisiones
 
 - El acceso pasó de "enlace mágico" (OTP por email) a email+contraseña: el envío de correo por defecto de Supabase tiene un límite muy bajo (pensado solo para pruebas) y se compartía con `compra-familiar`, lo que lo agotaba enseguida. Además, para una app de uso al pie del campo, depender del correo en cada entrada era poco práctico.

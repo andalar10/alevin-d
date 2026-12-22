@@ -15,7 +15,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bangers&family=Barlow+Condensed:wght@600;700&family=Caveat:wght@500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Caveat:wght@500;700&display=swap" rel="stylesheet">
 <style>
   /* ============ TOKENS ============ */
   :root{
@@ -2311,20 +2311,18 @@ function renderIncidenciasPartido(){
 
 /* ============================================================
    LIBRO DE TEMPORADA — vista previa y PDF
-   Una página por partido (cartel de convocatoria con los escudos,
-   resultado, goleadores/asistentes y 4 campos con las alineaciones)
-   y una portada por sección (tipo de partido + temporada).
-   Las páginas se dibujan en canvas (A4 a 150 ppp): lo que se ve en
-   la vista previa es exactamente lo que acaba en el PDF.
+   Portada con las fechas, índice, el equipo, una portada por sección (tipo de
+   partido + temporada), una página por partido, estadísticas y firmas.
+   Las páginas se dibujan en canvas A4: la vista previa y el PDF usan el mismo
+   dibujo (el PDF, a más resolución).
    ============================================================ */
 const NOMBRE_COMPLETO_EQUIPO = 'Alevín D San Cayetano';
-const FUENTE_TITULO = "'Bangers', 'Impact', 'Arial Black', sans-serif"; // tipografía de los rótulos
+const FUENTE_TITULO = "'Barlow Condensed', 'Arial Narrow', 'Roboto Condensed', sans-serif"; // tipografía de los rótulos
 const PAG_W = 1240, PAG_H = 1754; // A4 a 150 ppp
 const ORDEN_VISUAL_LINEAS = ['delantero','media_punta','medio','defensa','portero']; // arriba → abajo
 
 let LIBRO_TIPOS_SEL = null;   // Set de ids de tipo de partido seleccionados (null = todos)
 let LIBRO_DATOS = null;       // datos cargados de todos los partidos
-let LIBRO_PAGINAS = null;     // { clave, paginas:[dataUrl], titulo }
 let LIBRO_GENERANDO = false;
 
 async function cargarDatosLibro(){
@@ -2394,8 +2392,7 @@ function construirSeccionesLibro(tiposSel){
   secciones.sort((a,b) => (a.partidos[0].fecha||'').localeCompare(b.partidos[0].fecha||''));
   secciones.forEach(s => {
     s.titulo = tituloSeccionLibro(s.tipo, s.temporada);
-    // líneas de la portada: "Pretemporada Temporada" / "26-27" / "Alevín D San Cayetano"
-    s.lineasPortada = [/pretemporada/i.test(s.tipo) ? `${s.tipo} Temporada` : s.tipo, s.temporada, NOMBRE_COMPLETO_EQUIPO].filter(Boolean);
+    s.tema = temaSeccion(s.tipo);
   });
   return secciones;
 }
@@ -2452,119 +2449,289 @@ function textoCartel(ctx, texto, x, y, relleno, contorno, grosor, sombra){
   ctx.fillText(texto, x, y);
   ctx.restore();
 }
+let ESCALA_LIBRO = 1; // 1 = vista previa; más alto = PDF para imprimir
 function nuevoLienzo(){
   const canvas = document.createElement('canvas');
-  canvas.width = PAG_W; canvas.height = PAG_H;
-  return { canvas, ctx: canvas.getContext('2d') };
+  canvas.width = Math.round(PAG_W * ESCALA_LIBRO); canvas.height = Math.round(PAG_H * ESCALA_LIBRO);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(ESCALA_LIBRO, ESCALA_LIBRO); ctx.imageSmoothingQuality = 'high';
+  return { canvas, ctx };
 }
 function canvasADataUrl(canvas){ return canvas.toDataURL('image/jpeg', 0.88); }
 
-/* ---------- portada de sección ---------- */
-function dibujarPortadaSeccion(seccion){
-  const { canvas, ctx } = nuevoLienzo();
-  const g = ctx.createLinearGradient(0, 0, 0, PAG_H);
-  g.addColorStop(0, '#1e3a8a'); g.addColorStop(1, '#0b1b4d');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, PAG_W, PAG_H);
-  // franjas decorativas
+/* ---------- estilo del libro: letra, colores por sección y piezas comunes ---------- */
+// Cada tipo de partido tiene su color, para distinguir las secciones de un vistazo.
+const TEMAS_LIBRO = {
+  liga:         { oscuro:'#1e3a8a', base:'#1d4ed8', suave:'#eaf0fe', acento:'#ffd23f' },
+  pretemporada: { oscuro:'#8a3208', base:'#d9580c', suave:'#fff1e4', acento:'#ffd23f' },
+  amistoso:     { oscuro:'#0d5450', base:'#0f8a80', suave:'#e3f7f4', acento:'#ffd23f' }
+};
+const TEMAS_EXTRA = [
+  { oscuro:'#701a4b', base:'#be2c78', suave:'#fdebf4', acento:'#ffd23f' },
+  { oscuro:'#43208a', base:'#6d3fd1', suave:'#f1ebfe', acento:'#ffd23f' },
+  { oscuro:'#14532d', base:'#15803d', suave:'#e6f7ec', acento:'#ffd23f' }
+];
+const TEMA_LIBRO = TEMAS_LIBRO.liga; // portada y páginas generales
+function temaSeccion(tipo){
+  const clave = Object.keys(TEMAS_LIBRO).find(k => String(tipo).toLowerCase().startsWith(k));
+  return clave ? TEMAS_LIBRO[clave] : TEMAS_EXTRA[semillaDeTexto(String(tipo)) % TEMAS_EXTRA.length];
+}
+const TINTA = '#141b2d', TINTA_SUAVE = '#56607a', LINEA_LIBRO = '#d5dbe8';
+const letra = (tam, peso = 700) => `${peso} ${tam}px ${FUENTE_TITULO}`;
+function escribir(ctx, texto, x, y, tam, color, { peso = 700, alinear = 'left', maxW } = {}){
+  ctx.textAlign = alinear; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = color;
+  if(maxW) tam = fuenteAjustada(ctx, texto, FUENTE_TITULO, tam, 12, maxW, peso);
+  ctx.font = letra(tam, peso);
+  ctx.fillText(texto, x, y);
+  return ctx.measureText(texto).width;
+}
+// Mayor tamaño con el que el texto cabe en maxW usando como mucho maxLineas.
+function encajarLineas(ctx, texto, maxW, maxLineas, tamMax, tamMin, peso = 700){
+  for(let tam = tamMax; ; tam -= 2){
+    ctx.font = letra(tam, peso);
+    const lineas = partirEnLineas(ctx, texto, maxW);
+    if((lineas.length <= maxLineas && lineas.every(l => ctx.measureText(l).width <= maxW)) || tam <= tamMin) return { tam, lineas: lineas.slice(0, maxLineas) };
+  }
+}
+// La "D-campo" del icono de la app, a cualquier tamaño.
+function dibujarDCampo(ctx, x, y, h, linea, relleno){
+  const w = h * .886, r = h / 2, g = h * .157;
+  const traza = () => { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w - r, y); ctx.arc(x + w - r, y + r, r, -Math.PI / 2, Math.PI / 2); ctx.lineTo(x, y + h); ctx.closePath(); };
   ctx.save();
-  ctx.globalAlpha = .08; ctx.fillStyle = '#fff';
-  for(let i = -2; i < 12; i++){ ctx.save(); ctx.translate(i * 220, 0); ctx.rotate(-0.35); ctx.fillRect(0, -200, 90, PAG_H * 1.6); ctx.restore(); }
+  if(relleno){ traza(); ctx.fillStyle = relleno; ctx.fill(); }
+  ctx.save(); traza(); ctx.clip();
+  ctx.strokeStyle = linea; ctx.lineWidth = g / 2;
+  ctx.beginPath(); ctx.moveTo(x, y + r); ctx.lineTo(x + w, y + r); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x + w * .46, y + r, h * .178, 0, Math.PI * 2); if(relleno){ ctx.fillStyle = relleno; } ctx.stroke();
   ctx.restore();
-  // marco
-  ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 10; trazoRedondeado(ctx, 50, 50, PAG_W - 100, PAG_H - 100, 40); ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 3; trazoRedondeado(ctx, 74, 74, PAG_W - 148, PAG_H - 148, 30); ctx.stroke();
-  // balón
-  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-  ctx.font = '170px sans-serif'; ctx.fillText('⚽', PAG_W / 2, 480);
-  // título en letras de cartel
-  const maxW = PAG_W - 260;
-  const lineas = seccion.lineasPortada;
-  // cada línea con el mayor tamaño que le quepa (la 1ª, más grande; la del equipo, algo menor)
-  const maxTam = [190, 230, 110];
-  let y = 560;
-  lineas.forEach((l, i) => {
-    const tam = fuenteAjustada(ctx, l, FUENTE_TITULO, maxTam[i] || 110, 40, maxW);
-    ctx.font = `${tam}px ${FUENTE_TITULO}`;
-    y += tam * 0.95; // la línea base va debajo de la anterior
-    const col = i === 1 ? '#ffffff' : '#fde047';
-    textoCartel(ctx, l, PAG_W / 2, y, col, '#0b1b4d', Math.max(10, tam * .12), true);
-    y += tam * 0.12 + 24;
+  traza(); ctx.strokeStyle = linea; ctx.lineWidth = g; ctx.lineJoin = 'round'; ctx.stroke();
+  ctx.restore();
+}
+function dibujarCesped(ctx, x, y, w, h, franjas){
+  const a = w / franjas;
+  for(let i = 0; i < franjas; i++){ ctx.fillStyle = i % 2 ? '#1f8340' : '#1b7737'; ctx.fillRect(x + i * a, y, a + 1, h); }
+}
+// Meses que abarca una lista de partidos: "Septiembre – diciembre de 2026".
+function periodoPartidos(partidos){
+  const f = partidos.map(p => p.fecha).filter(Boolean).sort();
+  if(!f.length) return '';
+  const d = s => new Date(s + 'T00:00:00'), a = d(f[0]), b = d(f[f.length - 1]);
+  const mes = x => x.toLocaleDateString('es-ES', { month:'long' });
+  const may = t => t.charAt(0).toUpperCase() + t.slice(1);
+  if(a.getFullYear() !== b.getFullYear()) return `${may(mes(a))} de ${a.getFullYear()} – ${mes(b)} de ${b.getFullYear()}`;
+  return a.getMonth() === b.getMonth() ? `${may(mes(a))} de ${a.getFullYear()}` : `${may(mes(a))} – ${mes(b)} de ${a.getFullYear()}`;
+}
+const fechaCortaLibro = f => f ? new Date(f + 'T00:00:00').toLocaleDateString('es-ES', { day:'numeric', month:'short' }).replace('.', '') : '';
+const cuartosDe = p => LIBRO_DATOS.cuartosPorPartido[p.id] || [];
+function balancePartidos(partidos){
+  const b = { pj: 0, g: 0, e: 0, p: 0, gf: 0, gc: 0 };
+  partidos.forEach(p => {
+    const r = resultadoPartidoLibro(p, cuartosDe(p));
+    if(!r.ok) return;
+    b.pj++; b.gf += r.ge; b.gc += r.gr;
+    if(r.ge > r.gr) b.g++; else if(r.ge < r.gr) b.p++; else b.e++;
   });
-  // pie
-  ctx.font = `46px ${FUENTE_TITULO}`;
-  textoCartel(ctx, `${seccion.partidos.length} ${seccion.partidos.length === 1 ? 'partido' : 'partidos'}`, PAG_W / 2, PAG_H - 160, '#ffffff', '#0b1b4d', 8, false);
-  return canvasADataUrl(canvas);
+  return b;
+}
+// Estadísticas por jugador de unos partidos (mismo cálculo que la pestaña Estadísticas).
+function estadisticasLibro(partidos){
+  const al = [], go = [], inc = [], partidoDe = {};
+  partidos.forEach(p => cuartosDe(p).forEach(c => {
+    partidoDe[c.id] = p.id;
+    c.alineacion.forEach(a => al.push({ ...a, alevin_d_cuartos: { goles_rival: c.goles_rival } }));
+    go.push(...c.goles); inc.push(...(c.incidencias || []));
+  }));
+  const s = calcularEstadisticasJugadores(al, go, inc, partidoDe);
+  return Object.keys(s).map(id => {
+    const j = JUGADORES.find(x => String(x.id) === id);
+    return { id, nombre: j?.nombre ?? '?', dorsal: j?.dorsal ?? null, ...s[id], partidos: s[id].partidos.size };
+  }).sort((a,b) => (a.dorsal ?? 999) - (b.dorsal ?? 999) || a.nombre.localeCompare(b.nombre, 'es'));
+}
+function dibujarPiePagina(ctx, num, texto, color){
+  escribir(ctx, String(num), PAG_W - 70, PAG_H - 26, 30, color || TINTA, { alinear:'right', peso:800 });
+  if(texto) escribir(ctx, texto, 70, PAG_H - 28, 21, TINTA_SUAVE, { peso:600, maxW: PAG_W - 260 });
+}
+function cabeceraGeneral(ctx, titulo, sub, tema){
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, PAG_W, PAG_H);
+  ctx.fillStyle = tema.oscuro; ctx.fillRect(0, 0, PAG_W, 230);
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, PAG_W, 230); ctx.clip();
+  ctx.globalAlpha = .16; dibujarDCampo(ctx, PAG_W - 330, -90, 420, '#fff'); ctx.restore();
+  escribir(ctx, titulo, 70, 138, 104, '#fff', { peso:800, maxW: 820 });
+  escribir(ctx, sub, 72, 190, 34, tema.acento, { peso:600, maxW: 820 });
+}
+
+/* ---------- portada general ---------- */
+function dibujarPortadaLibro(secciones){
+  const { canvas, ctx } = nuevoLienzo();
+  const partidos = secciones.flatMap(s => s.partidos);
+  ctx.fillStyle = TEMA_LIBRO.oscuro; ctx.fillRect(0, 0, PAG_W, PAG_H);
+  // la D-campo, enorme y saliéndose de la página
+  ctx.save(); ctx.translate(620, 150); ctx.rotate(.1);
+  const lon = 840; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(lon*.386,0); ctx.arc(lon*.386, lon/2, lon/2, -Math.PI/2, Math.PI/2); ctx.lineTo(0,lon); ctx.closePath();
+  ctx.save(); ctx.clip(); dibujarCesped(ctx, 0, 0, lon, lon, 8); ctx.restore();
+  dibujarDCampo(ctx, 0, 0, lon, '#fff');
+  ctx.restore();
+  escribir(ctx, 'LIBRO DE', 80, 190, 92, '#fff', { peso:800 });
+  escribir(ctx, 'TEMPORADA', 80, 276, 92, '#fff', { peso:800, maxW: 440 });
+  const temporadas = [...new Set(secciones.map(s => s.temporada))].filter(Boolean);
+  escribir(ctx, temporadas.length > 1 ? `${temporadas[0]} / ${temporadas[temporadas.length - 1]}` : (temporadas[0] || ''), 78, 400, 132, TEMA_LIBRO.acento, { peso:800, maxW: 440 });
+  // equipo
+  escribir(ctx, NOMBRE_EQUIPO, 70, 1330, 270, '#fff', { peso:800, maxW: PAG_W - 140 });
+  escribir(ctx, NOMBRE_COMPLETO_EQUIPO.replace(NOMBRE_EQUIPO, '').trim(), 78, 1420, 92, '#fff', { peso:600, maxW: PAG_W - 160 });
+  // fechas del libro
+  ctx.fillStyle = TEMA_LIBRO.acento; ctx.fillRect(0, 1490, PAG_W, 110);
+  escribir(ctx, periodoPartidos(partidos), 78, 1564, 62, TEMA_LIBRO.oscuro, { peso:800, maxW: PAG_W - 160 });
+  const tipos = [...new Set(secciones.map(s => s.tipo))].join(' · ');
+  escribir(ctx, `${tipos}  ·  ${partidos.length} ${partidos.length === 1 ? 'partido' : 'partidos'}`, 78, 1676, 42, '#d5def7', { peso:600, maxW: PAG_W - 160 });
+  return canvas;
+}
+
+/* ---------- índice ---------- */
+const FILAS_INDICE = 26;
+function dibujarIndice(filas, num, parte, total, enlaces){
+  const { canvas, ctx } = nuevoLienzo();
+  cabeceraGeneral(ctx, 'Partidos', total > 1 ? `Índice · ${parte} de ${total}` : 'Índice', TEMA_LIBRO);
+  const alto = Math.min(78, (PAG_H - 230 - 60 - 90) / filas.length);
+  let y = 270;
+  filas.forEach(f => {
+    const base = y + alto * .66;
+    if(f.seccion){
+      ctx.fillStyle = f.tema.base; ctx.fillRect(70, y + 10, PAG_W - 140, alto - 14);
+      escribir(ctx, f.texto, 92, base + 2, Math.min(42, alto * .62), '#fff', { peso:800, maxW: 700 });
+      escribir(ctx, f.periodo || '', PAG_W - 92, base, Math.min(27, alto * .42), '#fff', { peso:600, alinear:'right', maxW: 420 });
+    } else {
+      const { p } = f, r = resultadoPartidoLibro(p, cuartosDe(p)), t = Math.min(36, alto * .52);
+      escribir(ctx, fechaCortaLibro(p.fecha), 92, base, t * .82, TINTA_SUAVE, { peso:600 });
+      const w = escribir(ctx, p.rival || '', 230, base, t, TINTA, { maxW: 560 });
+      escribir(ctx, p.condicion === 'fuera' ? 'fuera' : p.condicion === 'casa' ? 'en casa' : '', 230 + w + 14, base, t * .7, TINTA_SUAVE, { peso:600 });
+      if(r.ok && r.ge > r.gr){ ctx.fillStyle = f.tema.acento; ctx.beginPath(); ctx.arc(912, base - t * .34, 8, 0, 7); ctx.fill(); }
+      escribir(ctx, r.ok ? textoMarcador(p, r.ge, r.gr) : 'Sin resultado', 1050, base, t, TINTA, { peso:800, alinear:'right' });
+      escribir(ctx, String(f.pagina), PAG_W - 92, base, t * .82, f.tema.base, { alinear:'right' });
+      ctx.fillStyle = LINEA_LIBRO; ctx.fillRect(70, y + alto - 2, PAG_W - 140, 2);
+    }
+    if(f.pagina) enlaces.push({ pagina: num, x: 70, y, w: PAG_W - 140, h: alto, destino: f.pagina });
+    y += alto;
+  });
+  ctx.fillStyle = TEMA_LIBRO.acento; ctx.beginPath(); ctx.arc(79, PAG_H - 35, 8, 0, 7); ctx.fill();
+  escribir(ctx, 'Victoria  ·  El equipo local va primero en el resultado', 98, PAG_H - 28, 21, TINTA_SUAVE, { peso:600 });
+  dibujarPiePagina(ctx, num, '', TEMA_LIBRO.base);
+  return canvas;
+}
+
+/* ---------- el equipo ---------- */
+function dibujarCamiseta(ctx, cx, y, w, color, dorsal){
+  const e = w / 100;
+  ctx.save(); ctx.translate(cx - w / 2, y); ctx.scale(e, e);
+  ctx.beginPath(); ctx.moveTo(34, 2); ctx.lineTo(3, 18); ctx.lineTo(13, 46); ctx.lineTo(25, 41); ctx.lineTo(25, 98); ctx.lineTo(75, 98); ctx.lineTo(75, 41); ctx.lineTo(87, 46); ctx.lineTo(97, 18); ctx.lineTo(66, 2);
+  ctx.quadraticCurveTo(50, 16, 34, 2); ctx.closePath();
+  ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = color; ctx.stroke(); ctx.fillStyle = color; ctx.fill();
+  ctx.restore();
+  escribir(ctx, dorsal == null ? '–' : String(dorsal), cx, y + w * .76, w * .5, '#fff', { peso:800, alinear:'center' });
+}
+function dibujarEquipo(jugadores, num){
+  const { canvas, ctx } = nuevoLienzo();
+  cabeceraGeneral(ctx, 'El equipo', `${jugadores.length} jugadores`, TEMA_LIBRO);
+  const cols = jugadores.length <= 9 ? 3 : jugadores.length <= 16 ? 4 : jugadores.length <= 25 ? 5 : 6;
+  const filas = Math.ceil(jugadores.length / cols), cw = (PAG_W - 140) / cols, ch = Math.min(360, (PAG_H - 230 - 130) / filas);
+  const lado = Math.min(cw * .7, ch - 120), y0 = 230 + 30 + (PAG_H - 230 - 110 - filas * ch) / 2;
+  jugadores.forEach((j, i) => {
+    const fila = Math.floor(i / cols), enFila = Math.min(cols, jugadores.length - fila * cols);
+    const cx = PAG_W / 2 + ((i % cols) - (enFila - 1) / 2) * cw, y = y0 + fila * ch;
+    dibujarCamiseta(ctx, cx, y, lado, fila % 2 ? TEMA_LIBRO.base : TEMA_LIBRO.oscuro, j.dorsal);
+    escribir(ctx, j.nombre, cx, y + lado + 48, 44, TINTA, { alinear:'center', maxW: cw - 16 });
+    escribir(ctx, `${j.partidos} ${j.partidos === 1 ? 'partido' : 'partidos'}`, cx, y + lado + 80, 26, TINTA_SUAVE, { peso:600, alinear:'center' });
+  });
+  dibujarPiePagina(ctx, num, 'Partidos en los que ha jugado al menos un cuarto', TEMA_LIBRO.base);
+  return canvas;
+}
+
+/* ---------- portada de sección ---------- */
+function dibujarPortadaSeccion(seccion, indice){
+  const { canvas, ctx } = nuevoLienzo();
+  const t = seccion.tema, b = balancePartidos(seccion.partidos);
+  ctx.fillStyle = t.base; ctx.fillRect(0, 0, PAG_W, PAG_H);
+  // dibujo de fondo distinto en cada sección: córner, círculo central o área
+  ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.lineWidth = 16;
+  if(indice % 3 === 0){
+    [170, 520, 870].forEach(r => { ctx.beginPath(); ctx.arc(PAG_W, 0, r, 0, 7); ctx.stroke(); });
+  } else if(indice % 3 === 1){
+    ctx.beginPath(); ctx.arc(PAG_W, 520, 430, 0, 7); ctx.stroke(); ctx.beginPath(); ctx.moveTo(0, 520); ctx.lineTo(PAG_W, 520); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.beginPath(); ctx.arc(PAG_W, 520, 34, 0, 7); ctx.fill();
+  } else {
+    ctx.strokeRect(300, -20, 1200, 620); ctx.strokeRect(620, -20, 900, 280); ctx.beginPath(); ctx.arc(960, 600, 210, 0, Math.PI); ctx.stroke();
+  }
+  ctx.restore();
+  const tit = encajarLineas(ctx, seccion.tipo, PAG_W - 140, 2, 330, 90, 800);
+  const bajos = /[gjpqy]/.test(tit.lineas[tit.lineas.length - 1]) ? tit.tam * .17 : 0; // sitio para la g, la p…
+  let y = 1010 - bajos - (tit.lineas.length - 1) * tit.tam * .9;
+  tit.lineas.forEach(l => { escribir(ctx, l, 66, y, tit.tam, '#fff', { peso:800 }); y += tit.tam * .9; });
+  escribir(ctx, `Temporada ${seccion.temporada}`, 74, 1100, 70, t.acento, { peso:800 });
+  escribir(ctx, periodoPartidos(seccion.partidos), 74, 1165, 46, '#fff', { peso:600, maxW: PAG_W - 150 });
+  // balance
+  ctx.fillStyle = t.oscuro; ctx.fillRect(0, 1290, PAG_W, PAG_H - 1290);
+  const datos = [[b.pj, b.pj === 1 ? 'partido' : 'partidos'], [b.g, b.g === 1 ? 'victoria' : 'victorias'], [b.e, b.e === 1 ? 'empate' : 'empates'], [b.p, b.p === 1 ? 'derrota' : 'derrotas'], [b.gf, 'goles a favor']];
+  const cw = (PAG_W - 140) / datos.length;
+  datos.forEach(([n, txt], i) => {
+    escribir(ctx, String(n), 74 + i * cw, 1500, 170, i === 1 ? t.acento : '#fff', { peso:800, maxW: cw - 20 });
+    escribir(ctx, txt, 78 + i * cw, 1550, 34, '#fff', { peso:600, maxW: cw - 16 });
+  });
+  return canvas;
 }
 
 /* ---------- campo con la alineación de un cuarto ---------- */
-function dibujarCampoCuarto(ctx, x, y, w, h, numero, cuarto, p){
-  // cabecera del cuarto
-  const altCab = 46;
-  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.font = `38px ${FUENTE_TITULO}`;
-  textoCartel(ctx, `CUARTO ${numero}`, x, y + altCab / 2, '#1e3a8a', null, 0, false);
+function dibujarCampoCuarto(ctx, x, y, w, h, numero, cuarto, p, tema){
+  const altCab = 44;
+  escribir(ctx, `Cuarto ${numero}`, x, y + 32, 36, tema.base, { peso:800 });
   if(cuarto && (cuarto.goles_equipo != null || cuarto.goles_rival != null)){
-    ctx.textAlign = 'right';
-    textoCartel(ctx, textoMarcador(p, cuarto.goles_equipo, cuarto.goles_rival), x + w, y + altCab / 2, '#15803d', null, 0, false);
+    escribir(ctx, textoMarcador(p, cuarto.goles_equipo, cuarto.goles_rival), x + w, y + 32, 38, TINTA, { peso:800, alinear:'right' });
   }
   const cy = y + altCab, ch = h - altCab;
-  const g = ctx.createLinearGradient(0, cy, 0, cy + ch);
-  g.addColorStop(0, '#22a04a'); g.addColorStop(1, '#166b30');
-  ctx.fillStyle = g; trazoRedondeado(ctx, x, cy, w, ch, 18); ctx.fill();
-  // marcas del campo
   ctx.save();
-  trazoRedondeado(ctx, x, cy, w, ch, 18); ctx.clip();
-  ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 3;
-  ctx.strokeRect(x + 14, cy + 14, w - 28, ch - 28);
-  ctx.beginPath(); ctx.moveTo(x + 14, cy + ch / 2); ctx.lineTo(x + w - 14, cy + ch / 2); ctx.stroke();
-  ctx.beginPath(); ctx.arc(x + w / 2, cy + ch / 2, ch * .13, 0, Math.PI * 2); ctx.stroke();
-  ctx.strokeRect(x + w * .3, cy + ch - 14 - ch * .16, w * .4, ch * .16); // área propia (abajo)
-  ctx.strokeRect(x + w * .3, cy + 14, w * .4, ch * .16);
+  trazoRedondeado(ctx, x, cy, w, ch, 10); ctx.clip();
+  dibujarCesped(ctx, x, cy, w, ch, 10);
+  ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 3;
+  ctx.strokeRect(x + 12, cy + 12, w - 24, ch - 24);
+  ctx.beginPath(); ctx.moveTo(x + 12, cy + ch / 2); ctx.lineTo(x + w - 12, cy + ch / 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x + w / 2, cy + ch / 2, ch * .14, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeRect(x + w * .27, cy + ch - 12 - ch * .17, w * .46, ch * .17); // área propia (abajo)
+  ctx.strokeRect(x + w * .27, cy + 12, w * .46, ch * .17);
   ctx.restore();
 
   const al = cuarto?.alineacion || [];
   if(!al.length){
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = '26px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.85)';
-    ctx.fillText(cuarto ? 'Sin alineación guardada' : 'Cuarto no jugado', x + w / 2, cy + ch / 2);
+    escribir(ctx, cuarto ? 'Sin alineación guardada' : 'Cuarto no jugado', x + w / 2, cy + ch / 2 + 10, 30, '#fff', { peso:600, alinear:'center' });
     return;
   }
   const porLinea = {};
   al.slice().sort((a,b) => a.orden_en_linea - b.orden_en_linea).forEach(a => { (porLinea[a.linea] ||= []).push(a); });
   const lineas = ORDEN_VISUAL_LINEAS.filter(l => porLinea[l] && porLinea[l].length);
-  const pillH = Math.min(62, (ch - 36) / lineas.length - 8);
-  const margen = 22;
+  const margen = 14, fichaH = Math.min(56, (ch - 2 * margen) / lineas.length - 6);
+  const incs = cuarto.incidencias || [];
+  const dorsalDe = jid => JUGADORES.find(j => j.id === jid)?.dorsal ?? '–';
   lineas.forEach((l, i) => {
-    const filaY = cy + margen + (ch - 2 * margen - pillH) * (lineas.length === 1 ? .5 : i / (lineas.length - 1));
+    const fy = cy + margen + (ch - 2 * margen - fichaH) * (lineas.length === 1 ? .5 : i / (lineas.length - 1));
     const jugs = porLinea[l].slice().reverse(); // el primero introducido va a la derecha
-    const n = jugs.length;
-    const pillW = Math.min(124, (w - 2 * margen - (n - 1) * 8) / n);
-    const total = n * pillW + (n - 1) * 8;
-    let px = x + (w - total) / 2;
-    jugs.forEach(a => {
-      const incs = cuarto.incidencias || [];
-      const sub = incs.find(i => i.tipo === 'sustitucion' && i.jugador_id === a.jugador_id);
-      ctx.fillStyle = 'rgba(255,255,255,.94)';
-      trazoRedondeado(ctx, px, filaY, pillW, pillH, 10); ctx.fill();
-      ctx.strokeStyle = '#1d4ed8'; ctx.lineWidth = 2; ctx.stroke();
-      ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-      ctx.fillStyle = '#1e3a8a'; ctx.font = `bold ${Math.round(pillH * (sub ? .27 : .31))}px system-ui, sans-serif`;
-      ctx.fillText(a.posicion_codigo || '?', px + pillW / 2, filaY + pillH * (sub ? .30 : .38));
-      ctx.fillStyle = '#1f2430'; ctx.font = `${Math.round(pillH * (sub ? .27 : .30))}px system-ui, sans-serif`;
-      const nombre = a.alevin_d_jugadores?.nombre ?? '?';
+    const n = jugs.length, fichaW = Math.min(160, (w - 2 * margen - (n - 1) * 8) / n);
+    // reparto a lo ancho: juntos en el centro si son pocos, abiertos a las bandas si son tres o más
+    const paso = n === 1 ? 0 : Math.min((w - 2 * margen - fichaW) / (n - 1), fichaW * (n === 2 ? 1.35 : 1.12));
+    jugs.forEach((a, k) => {
+      const px = x + w / 2 + (k - (n - 1) / 2) * paso - fichaW / 2, r = fichaH / 2;
+      const sub = incs.find(z => z.tipo === 'sustitucion' && z.jugador_id === a.jugador_id);
+      ctx.fillStyle = '#fff'; trazoRedondeado(ctx, px, fy, fichaW, fichaH, r); ctx.fill();
+      ctx.fillStyle = a.linea === 'portero' ? '#b45309' : tema.oscuro; ctx.beginPath(); ctx.arc(px + r, fy + r, r - 3, 0, 7); ctx.fill();
+      escribir(ctx, String(dorsalDe(a.jugador_id)), px + r, fy + r + fichaH * .2, fichaH * .58, '#fff', { peso:800, alinear:'center' });
+      const tx = px + fichaH + 4, tw = fichaW - fichaH - r * .55, nombre = a.alevin_d_jugadores?.nombre ?? '?';
       if(sub){ // sustitución: el que sale (▼) y el que entra (▲)
-        ctx.fillStyle = '#b91c1c';
-        ctx.fillText(recortarTexto(ctx, '▼ ' + nombre, pillW - 8), px + pillW / 2, filaY + pillH * .60);
-        ctx.fillStyle = '#15803d';
-        ctx.fillText(recortarTexto(ctx, '▲ ' + (sub.entra?.nombre ?? '?'), pillW - 8), px + pillW / 2, filaY + pillH * .90);
+        escribir(ctx, '▼ ' + nombre, tx, fy + fichaH * .45, fichaH * .4, '#b91c1c', { maxW: tw });
+        escribir(ctx, '▲ ' + (sub.entra?.nombre ?? '?'), tx, fy + fichaH * .84, fichaH * .4, '#15803d', { maxW: tw });
       } else {
-        ctx.fillText(recortarTexto(ctx, nombre, pillW - 8), px + pillW / 2, filaY + pillH * .8);
+        escribir(ctx, nombre, tx, fy + fichaH * .54, fichaH * .5, TINTA, { maxW: tw });
+        escribir(ctx, a.posicion_codigo || '?', tx, fy + fichaH * .86, fichaH * .32, TINTA_SUAVE, { peso:600 });
       }
       // tarjeta roja en la esquina: junto a la línea del jugador expulsado
-      [[a.jugador_id, filaY - 6], [sub?.jugador_entra_id, filaY + pillH - 20]].forEach(([jid, ty]) => {
-        if(jid && incs.some(i => i.tipo === 'expulsion' && i.jugador_id === jid)) dibujarTarjetaRoja(ctx, px + pillW - 12, ty, 18, 26);
+      [[a.jugador_id, fy - 6], [sub?.jugador_entra_id, fy + fichaH - 20]].forEach(([jid, ty]) => {
+        if(jid && incs.some(z => z.tipo === 'expulsion' && z.jugador_id === jid)) dibujarTarjetaRoja(ctx, px + fichaW - 14, ty, 18, 26);
       });
-      px += pillW + 8;
     });
   });
 }
@@ -2632,8 +2799,8 @@ function dibujarConvocatoriaImagen(ctx, img, x, y, maxW, maxH, rot){
   ctx.fillStyle = '#1e3a8a'; ctx.fillRect(-m.w / 2, -m.h / 2, m.w, m.cab);
   ctx.restore();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = `30px ${FUENTE_TITULO}`;
-  textoCartel(ctx, 'CONVOCATORIA', 0, -m.h / 2 + m.cab / 2 + 2, '#fde047', null, 0, false);
+  ctx.font = letra(34, 800);
+  textoCartel(ctx, 'Convocatoria', 0, -m.h / 2 + m.cab / 2 + 2, '#fde047', null, 0, false);
   ctx.drawImage(img, -m.tw / 2, -m.h / 2 + m.cab + m.pad, m.tw, m.th);
   ctx.strokeStyle = '#1e3a8a'; ctx.lineWidth = 3; trazoRedondeado(ctx, -m.w / 2, -m.h / 2, m.w, m.h, 10); ctx.stroke();
   ctx.restore();
@@ -2751,125 +2918,75 @@ function dibujarConvocatoriaManuscrita(ctx, datos, x, y, maxW, maxH, rot, semill
   return { x, y, w: m.w, h: m.h };
 }
 
-/* resultado: ancho (nombres a los lados del marcador) o estrecho (nombres encima) */
-// conInfo: pinta fecha, hora y casa/fuera sobre el marcador. Solo se usa cuando el partido NO
-// tiene imagen, porque la imagen del partido ya trae esa información.
-function dibujarResultado(ctx, p, cuartos, x, y, w, estrecho, conInfo){
-  const r = resultadoPartidoLibro(p, cuartos);
-  const fuera = p.condicion === 'fuera';
-  const nombreLocal = fuera ? p.rival : NOMBRE_EQUIPO;
-  const nombreVisit = fuera ? NOMBRE_EQUIPO : p.rival;
-  const marcador = r.ok ? textoMarcador(p, r.ge, r.gr) : '? - ?';
-  const f = p.fecha ? new Date(p.fecha + 'T00:00:00').toLocaleDateString('es-ES', { weekday:'long', day:'numeric', month:'long', year:'numeric' }) : '';
-  const partes = [f, p.hora ? p.hora.slice(0,5) + ' h' : '', p.condicion ? (p.condicion === 'fuera' ? 'Fuera' : 'Casa') : ''].filter(Boolean);
-  const cx = x + w / 2;
-  const esSuma = r.ok && !(p.goles_favor != null && p.goles_contra != null);
-  ctx.textBaseline = 'alphabetic';
-  if(!estrecho){
-    if(conInfo){
-      const info = partes.join('  ·  ');
-      ctx.textAlign = 'center'; ctx.font = '30px system-ui, sans-serif'; ctx.fillStyle = '#475569';
-      ctx.fillText(info.charAt(0).toUpperCase() + info.slice(1), cx, y + 22);
-    }
-    const yy = y + (conInfo ? 56 : 4);
-    ctx.font = `130px ${FUENTE_TITULO}`;
-    const anchoMarc = ctx.measureText(marcador).width;
-    textoCartel(ctx, marcador, cx, yy + 105, '#1e3a8a', '#fde047', 10, true);
-    const maxNom = (w - anchoMarc) / 2 - 30;
-    ctx.textAlign = 'right';
-    ctx.font = `${fuenteAjustada(ctx, nombreLocal, FUENTE_TITULO, 54, 26, maxNom)}px ${FUENTE_TITULO}`;
-    textoCartel(ctx, nombreLocal, cx - anchoMarc / 2 - 24, yy + 90, '#1f2430', null, 0, false);
-    ctx.textAlign = 'left';
-    ctx.font = `${fuenteAjustada(ctx, nombreVisit, FUENTE_TITULO, 54, 26, maxNom)}px ${FUENTE_TITULO}`;
-    textoCartel(ctx, nombreVisit, cx + anchoMarc / 2 + 24, yy + 90, '#1f2430', null, 0, false);
-    if(esSuma){ ctx.textAlign = 'center'; ctx.font = '22px system-ui, sans-serif'; ctx.fillStyle = '#94a3b8'; ctx.fillText('(suma de los cuartos)', cx, yy + 138); }
-    return conInfo ? 216 : 164;
+/* marcador: equipos arriba (hasta dos líneas, para rivales de nombre largo) y resultado grande */
+// Fecha, hora y casa/fuera no se repiten aquí: ya salen en la imagen del partido
+// (o en el cartel que se dibuja cuando el partido no tiene imagen).
+const ALTO_RESULTADO = 212;
+function dibujarResultado(ctx, p, cuartos, x, y, w, tema){
+  const r = resultadoPartidoLibro(p, cuartos), h = ALTO_RESULTADO;
+  const [local, visit] = p.condicion === 'fuera' ? [p.rival, NOMBRE_EQUIPO] : [NOMBRE_EQUIPO, p.rival];
+  ctx.fillStyle = tema.oscuro; trazoRedondeado(ctx, x, y, w, h, 14); ctx.fill();
+  const ancho = w >= 800;
+  const marcador = r.ok ? textoMarcador(p, r.ge, r.gr) : '– - –';
+  const [izq, der] = marcador.split(' - '), cx = x + w / 2;
+  const tam = ancho ? 190 : 132, by = ancho ? y + 162 : y + h - 24;
+  escribir(ctx, '-', cx, by - tam * .04, tam * .8, tema.acento, { peso:800, alinear:'center' });
+  escribir(ctx, izq, cx - tam * .24, by, tam, '#fff', { peso:800, alinear:'right' });
+  escribir(ctx, der, cx + tam * .24, by, tam, '#fff', { peso:800 });
+  const maxNom = ancho ? w / 2 - 250 : w / 2 - 34;
+  [[local, -1], [visit, 1]].forEach(([nombre, lado]) => {
+    let e = encajarLineas(ctx, nombre || '', maxNom, 1, ancho ? 62 : 42, ancho ? 40 : 34, 700); // mejor en una línea
+    if(ctx.measureText(nombre || '').width > maxNom) e = encajarLineas(ctx, nombre || '', maxNom, 2, ancho ? 56 : 33, 20, 700);
+    const nx = ancho ? (lado < 0 ? x + 34 : x + w - 34) : x + w / 2 + lado * w / 4;
+    const y0 = ancho ? y + h / 2 + e.tam * .34 - (e.lineas.length - 1) * e.tam * .5 : y + 18 + (62 - e.lineas.length * e.tam) / 2 + e.tam * .8;
+    e.lineas.forEach((l, i) => escribir(ctx, l, nx, y0 + i * e.tam, e.tam, '#fff', { alinear: ancho ? (lado < 0 ? 'left' : 'right') : 'center' }));
+  });
+  // etiqueta "¡Victoria!" pegada en la esquina
+  if(r.ok && r.ge > r.gr){
+    ctx.save(); ctx.translate(x + w - 92, y + h + 8); ctx.rotate(-.05);
+    ctx.fillStyle = tema.acento; ctx.fillRect(-86, -24, 172, 46);
+    escribir(ctx, '¡Victoria!', 0, 11, 38, tema.oscuro, { peso:800, alinear:'center' });
+    ctx.restore();
   }
-  // estrecho
-  ctx.textAlign = 'center'; ctx.font = '27px system-ui, sans-serif'; ctx.fillStyle = '#475569';
-  // línea 1: la fecha; línea 2: hora y condición
-  const lineasInfo = !conInfo ? [] : [f ? f.charAt(0).toUpperCase() + f.slice(1) : '', partes.slice(f ? 1 : 0).join('  ·  ')].filter(Boolean);
-  lineasInfo.forEach((l, i) => ctx.fillText(recortarTexto(ctx, l, w), cx, y + 24 + i * 34));
-  let yy = lineasInfo.length ? y + 24 + lineasInfo.length * 34 + 22 : y + 4;
-  const maxNom = w / 2 - 24;
-  ctx.textAlign = 'center';
-  ctx.font = `${fuenteAjustada(ctx, nombreLocal, FUENTE_TITULO, 46, 22, maxNom)}px ${FUENTE_TITULO}`;
-  textoCartel(ctx, nombreLocal, x + w * .25, yy + 34, '#1f2430', null, 0, false);
-  ctx.font = `${fuenteAjustada(ctx, nombreVisit, FUENTE_TITULO, 46, 22, maxNom)}px ${FUENTE_TITULO}`;
-  textoCartel(ctx, nombreVisit, x + w * .75, yy + 34, '#1f2430', null, 0, false);
-  yy += 52;
-  const tamMarc = fuenteAjustada(ctx, marcador, FUENTE_TITULO, 130, 60, w - 20);
-  ctx.font = `${tamMarc}px ${FUENTE_TITULO}`;
-  textoCartel(ctx, marcador, cx, yy + tamMarc * .82, '#1e3a8a', '#fde047', 9, true);
-  yy += tamMarc * .95;
-  if(esSuma){ ctx.font = '21px system-ui, sans-serif'; ctx.fillStyle = '#94a3b8'; ctx.fillText('(suma de los cuartos)', cx, yy + 18); yy += 26; }
-  return yy - y + 10;
+  return h;
 }
 
-/* goles y asistentes; se adapta al ancho y al alto disponibles. Devuelve el alto usado. */
-function dibujarGoles(ctx, goles, r, p, x, y, w, maxH){
-  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-  ctx.font = `40px ${FUENTE_TITULO}`;
-  textoCartel(ctx, 'GOLES', x, y + 30, '#15803d', null, 0, false);
+/* goles y asistentes: elige columnas y tamaño para que quepan todos enteros. Devuelve el alto usado. */
+function dibujarGoles(ctx, goles, r, x, y, w, maxH, tema){
+  escribir(ctx, 'Goles', x, y + 34, 42, tema.base, { peso:800 });
   if(!goles.length){
-    ctx.font = '30px system-ui, sans-serif'; ctx.fillStyle = '#94a3b8';
-    ctx.fillText(r.ok && (r.ge === 0 || r.ge == null) ? 'Sin goles de Alevín D' : 'Sin goles registrados', x, y + 82);
-    return 104;
+    escribir(ctx, r.ok && !r.ge ? `Sin goles de ${NOMBRE_EQUIPO}` : 'Sin goles registrados', x, y + 78, 30, TINTA_SUAVE, { peso:600 });
+    return 92;
   }
-  let cols = w >= 800 ? 2 : 1, tam;
-  for(;;){
+  const partes = goles.map(it => [`⚽ ${it.g.autor?.nombre ?? '?'}`, `${it.g.asistente ? ` (${it.g.asistente.nombre})` : ''} · C${it.c}`]);
+  const anchoGol = (pg, t) => { ctx.font = letra(t, 700); const a = ctx.measureText(pg[0]).width; ctx.font = letra(t, 600); return a + ctx.measureText(pg[1]).width; };
+  let mejor = { tam: -1 };
+  for(let cols = 1; cols <= 3; cols++){
     const filas = Math.ceil(goles.length / cols);
-    tam = Math.min(30, Math.floor((maxH - 62) / filas) - 12);
-    if(tam >= 20 || cols >= 2) break;
-    cols = 2;
+    let tam = Math.max(14, Math.min(36, Math.floor((maxH - 50) / filas / 1.26)));
+    while(tam > 12 && partes.some(pg => anchoGol(pg, tam) > w / cols - 14)) tam--;
+    if(tam > mejor.tam) mejor = { tam, cols, filas };
   }
-  tam = Math.max(tam, 18);
-  const filas = Math.ceil(goles.length / cols), paso = tam + 12, colW = w / cols;
-  // Cada gol: "⚽ Autor (Asistente) · C1". El asistente va solo entre paréntesis; lo que significa
-  // se explica en la leyenda al pie de la página (ver dibujarLeyendaGoles).
-  const partesGol = it => ({
-    pre: `⚽ ${it.g.autor?.nombre ?? '?'}`,
-    post: `${it.g.asistente ? ` (${it.g.asistente.nombre})` : ''} · C${it.c}`
+  const { tam, cols, filas } = mejor, paso = tam * 1.26;
+  partes.forEach((pg, i) => {
+    const gx = x + Math.floor(i / filas) * (w / cols), gy = y + 50 + (i % filas) * paso + tam;
+    const a = escribir(ctx, pg[0], gx, gy, tam, TINTA);
+    escribir(ctx, pg[1], gx + a, gy, tam, TINTA_SUAVE, { peso:600 });
   });
-  const anchoGol = (pg, t) => {
-    ctx.font = `bold ${t}px system-ui, sans-serif`; const a = ctx.measureText(pg.pre).width;
-    ctx.font = `${t - 2}px system-ui, sans-serif`; return a + ctx.measureText(pg.post).width;
-  };
-  // Tamaño común para todas las filas: el mayor (hasta `tam`) con el que cabe la más larga entera,
-  // para que nunca quede un nombre cortado a medias.
-  let tamFila = tam;
-  const todas = goles.map(partesGol);
-  while(tamFila > 14 && todas.some(pg => anchoGol(pg, tamFila) > colW - 20)) tamFila--;
-  goles.forEach((it, i) => {
-    const col = Math.floor(i / filas), fila = i % filas;
-    const gx = x + col * colW, gy = y + 62 + 20 + fila * paso;
-    const pg = todas[i];
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#1f2430'; ctx.font = `bold ${tamFila}px system-ui, sans-serif`;
-    const pre = recortarTexto(ctx, pg.pre, colW - 20);
-    ctx.fillText(pre, gx, gy);
-    const w0 = ctx.measureText(pre).width;
-    ctx.fillStyle = '#475569'; ctx.font = `${tamFila - 2}px system-ui, sans-serif`;
-    ctx.fillText(recortarTexto(ctx, pg.post, Math.max(40, colW - 20 - w0)), gx + w0, gy);
-  });
-  return 62 + filas * paso + 8;
+  return 50 + filas * paso + 8;
 }
-// Leyenda pequeña al pie de la página que explica los paréntesis y la C1…C4 de la lista de goles.
-function dibujarLeyendaGoles(ctx, goles, y){
-  if(!goles.length) return;
-  const hayAsist = goles.some(it => it.g.asistente);
-  const txt = (hayAsist ? 'Entre paréntesis, el jugador que dio la asistencia   ·   ' : '') + 'C1–C4: cuarto en el que se marcó el gol';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-  ctx.font = '20px system-ui, sans-serif'; ctx.fillStyle = '#94a3b8';
-  ctx.fillText(txt, PAG_W / 2, y);
+// Leyenda del pie que explica los paréntesis y la C1…C4 de la lista de goles.
+function leyendaGoles(goles){
+  if(!goles.length) return '';
+  return (goles.some(it => it.g.asistente) ? 'Entre paréntesis, quién dio la asistencia  ·  ' : '') + 'C1–C4: cuarto del gol';
 }
 function dibujarNoConvocados(ctx, noConv, x, y, w){
   if(!noConv || !noConv.length) return 0;
-  ctx.font = '22px system-ui, sans-serif'; ctx.fillStyle = '#64748b'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   const txt = 'No convocados: ' + noConv.map(r2 => `${r2.alevin_d_jugadores?.nombre ?? '?'}${r2.alevin_d_motivos_no_convocatoria?.nombre ? ' (' + r2.alevin_d_motivos_no_convocatoria.nombre + ')' : ''}`).join(', ');
+  ctx.font = letra(24, 600);
   const ls = partirEnLineas(ctx, txt, w).slice(0, 3);
-  ls.forEach((l, i) => ctx.fillText(l, x, y + 20 + i * 28));
-  return 16 + ls.length * 28;
+  ls.forEach((l, i) => escribir(ctx, l, x, y + 24 + i * 29, 24, TINTA_SUAVE, { peso:600 }));
+  return 16 + ls.length * 29;
 }
 
 function dibujarTarjetaRoja(ctx, x, y, w, h){
@@ -2885,15 +3002,15 @@ function dibujarIncidencias(ctx, cuartos, x, y, w, soloMedir){
   const items = [];
   cuartos.slice().sort((a,b) => a.numero - b.numero).forEach(c => (c.incidencias || []).forEach(i => items.push({ c: c.numero, i })));
   if(!items.length) return 0;
-  const cols = items.length > 1 ? 2 : 1, filas = Math.ceil(items.length / cols), paso = 34;
+  const cols = items.length > 1 && w >= 800 ? 2 : 1, filas = Math.ceil(items.length / cols), paso = 34;
   const alto = 52 + filas * paso + 6;
   if(soloMedir) return alto;
   ctx.save();
   ctx.fillStyle = '#fef2f2'; trazoRedondeado(ctx, x, y, w, alto, 14); ctx.fill();
   ctx.strokeStyle = '#fecaca'; ctx.lineWidth = 2; ctx.stroke();
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-  ctx.font = `34px ${FUENTE_TITULO}`;
-  textoCartel(ctx, 'INCIDENCIAS', x + 18, y + 38, '#b91c1c', null, 0, false);
+  ctx.font = letra(36, 800);
+  textoCartel(ctx, 'Incidencias', x + 18, y + 38, '#b91c1c', null, 0, false);
   const colW = (w - 36) / cols;
   items.forEach(({ c, i }, k) => {
     const col = Math.floor(k / filas), fila = k % filas;
@@ -2905,143 +3022,252 @@ function dibujarIncidencias(ctx, cuartos, x, y, w, soloMedir){
     }
     const txt = `C${c} · ${textoIncidencia(i)}`;
     ctx.fillStyle = '#1f2430';
-    ctx.font = `${fuenteAjustada(ctx, txt, 'system-ui, sans-serif', 25, 17, colW - 50)}px system-ui, sans-serif`;
+    ctx.font = letra(fuenteAjustada(ctx, txt, FUENTE_TITULO, 29, 17, colW - 50, 600), 600);
     ctx.fillText(recortarTexto(ctx, txt, colW - 50), ix + 40, iy);
   });
   ctx.restore();
   return alto;
 }
 
+// "Así íbamos": balance de la sección contando hasta este partido.
+function dibujarBalanceHasta(ctx, seccion, indice, x, y, w, tema){
+  const b = balancePartidos(seccion.partidos.slice(0, indice + 1));
+  escribir(ctx, `Así íbamos en ${seccion.tipo.toLowerCase()}`, x, y + 26, 30, tema.base, { peso:800, maxW: w });
+  [[b.g, b.g === 1 ? 'victoria' : 'victorias'], [b.e, b.e === 1 ? 'empate' : 'empates'], [b.p, b.p === 1 ? 'derrota' : 'derrotas'], [`${b.gf}-${b.gc}`, 'goles']].forEach(([n, t], i) => {
+    const cx = x + i * w / 4;
+    ctx.fillStyle = tema.base; ctx.fillRect(cx, y + 42, w / 4 - 14, 3);
+    escribir(ctx, String(n), cx, y + 96, 54, TINTA, { peso:800, maxW: w / 4 - 14 });
+    escribir(ctx, t, cx, y + 121, 24, TINTA_SUAVE, { peso:600 });
+  });
+}
+// Cartel sencillo para los partidos que no tienen imagen subida (con fecha, hora y casa/fuera).
+function cartelSustituto(p, tema){
+  const c = document.createElement('canvas'); c.width = 1280; c.height = 720;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = tema.base; ctx.fillRect(0, 0, 1280, 720);
+  ctx.save(); ctx.globalAlpha = .2; dibujarDCampo(ctx, 760, -60, 840, '#fff'); ctx.restore();
+  const [a, b] = p.condicion === 'fuera' ? [p.rival, NOMBRE_EQUIPO] : [NOMBRE_EQUIPO, p.rival];
+  const ea = encajarLineas(ctx, a || '', 1140, 1, 170, 50, 800), eb = encajarLineas(ctx, b || '', 1140, 1, 170, 50, 800);
+  escribir(ctx, ea.lineas[0], 70, 230, ea.tam, '#fff', { peso:800, maxW: 1140 });
+  escribir(ctx, 'contra', 74, 310, 60, tema.acento, { peso:700 });
+  escribir(ctx, eb.lineas[0], 70, 470, eb.tam, '#fff', { peso:800, maxW: 1140 });
+  const f = p.fecha ? new Date(p.fecha + 'T00:00:00').toLocaleDateString('es-ES', { weekday:'long', day:'numeric', month:'long', year:'numeric' }) : '';
+  const info = [f, p.hora ? p.hora.slice(0,5) + ' h' : '', p.condicion === 'fuera' ? 'Fuera' : p.condicion === 'casa' ? 'En casa' : ''].filter(Boolean).join('  ·  ');
+  ctx.fillStyle = tema.oscuro; ctx.fillRect(0, 590, 1280, 130);
+  escribir(ctx, info.charAt(0).toUpperCase() + info.slice(1), 74, 672, 52, '#fff', { peso:600, maxW: 1130 });
+  return c;
+}
+
 /* ---------- página de un partido ----------
-   Dos plantillas según la orientación de la imagen del partido:
-   · horizontal (o sin imagen): imagen a todo el ancho arriba; debajo, a la izquierda
-     resultado y goles y a la derecha la convocatoria.
-   · vertical: la imagen ocupa una columna alta (alternando izquierda/derecha según el
-     partido) y en la otra van resultado, goles y convocatoria.
-   Los 4 campos con las alineaciones ocupan siempre la parte de abajo. */
-function dibujarPaginaPartido(seccion, p, cuartos, noConv, imgCartel, conv, indice){
+   Seis composiciones que se van alternando para que el libro no sea monótono:
+   · imagen horizontal (o sin imagen): 'arriba' (imagen arriba, campos 2×2 abajo),
+     'camposIzq' y 'camposDer' (los 4 campos en columna a un lado y todo lo demás al otro).
+   · imagen vertical: 'izq' y 'der' (imagen en una columna, campos 2×2 abajo) y
+     'centro' (marcador a todo el ancho, campos en medio e imagen abajo).
+   Todas llevan lo mismo: imagen, resultado, goles, convocatoria, incidencias y los 4 cuartos. */
+function dibujarPaginaPartido(seccion, p, cuartos, noConv, imgCartel, conv, indice, turno, num){
   const { canvas, ctx } = nuevoLienzo();
-  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, PAG_W, PAG_H);
-  const mx = 70, anchoUtil = PAG_W - 2 * mx, finY = PAG_H - 50, gap = 30;
+  const tema = seccion.tema;
+  const mx = 70, W = PAG_W - 2 * mx, top = 134, fin = PAG_H - 74, gap = 28;
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, PAG_W, PAG_H);
 
-  // banda superior con el título de la sección
-  const gb = ctx.createLinearGradient(0, 0, PAG_W, 0);
-  gb.addColorStop(0, '#1e3a8a'); gb.addColorStop(1, '#1d4ed8');
-  ctx.fillStyle = gb; ctx.fillRect(0, 0, PAG_W, 78);
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const tamBanda = fuenteAjustada(ctx, seccion.titulo, FUENTE_TITULO, 46, 24, PAG_W - 120);
-  ctx.font = `${tamBanda}px ${FUENTE_TITULO}`;
-  textoCartel(ctx, seccion.titulo, PAG_W / 2, 42, '#fde047', '#0b1b4d', 6, false);
-
-  const semilla = semillaDeTexto(String(p.id || p.rival));
-  const rnd = mulberry32(semilla);
-  const rotImg = (rnd() - .5) * 0.035, rotConv = (rnd() - .5) * 0.04;
+  const semilla = semillaDeTexto(String(p.id || p.rival)), rnd = mulberry32(semilla);
+  const rotImg = (rnd() - .5) * 0.035, rotConv = (rnd() - .5) * 0.035;
   const r = resultadoPartidoLibro(p, cuartos);
   const goles = [];
-  cuartos.slice().sort((a,b) => a.numero - b.numero).forEach(c => c.goles.forEach(g => goles.push({ c: c.numero, g })));
-  const vertical = !!imgCartel && imgCartel.height > imgCartel.width * 1.05;
+  cuartos.slice().sort((a,b) => a.numero - b.numero).forEach(c => c.goles.slice().sort((a,b) => (a.created_at||'').localeCompare(b.created_at||'')).forEach(g => goles.push({ c: c.numero, g })));
+  const img = imgCartel || cartelSustituto(p, tema);
+  const vertical = img.height > img.width * 1.05;
   const hayConv = !!(conv && ((conv.modo === 'imagen' && conv.img) || (conv.modo === 'manuscrita' && gruposConvocatoria(conv.grupos || conv.texto).length)));
   if(hayConv && conv.grupos) noConv = null; // los ausentes ya salen en la hoja de convocatoria
-  const yTop = 100;
-  const CAMPO_MIN = 330;
-  const altoInc = dibujarIncidencias(ctx, cuartos, 0, 0, anchoUtil, true);
-  const reservaInc = altoInc ? altoInc + 16 : 0;
-  const zonaMax = finY - (2 * CAMPO_MIN + gap) - yTop - 20 - reservaInc; // alto máximo de la zona superior
-  const dibujaConv = (cx, cy, cw, ch) => conv.modo === 'imagen'
-    ? dibujarConvocatoriaImagen(ctx, conv.img, cx, cy, cw, ch, rotConv)
-    : dibujarConvocatoriaManuscrita(ctx, conv.grupos || conv.texto, cx, cy, cw, ch, rotConv, semilla ^ 0x9e3779b9);
-  let yFin;
+  let comp = (vertical ? ['izq','centro','der'] : ['arriba','camposIzq','camposDer'])[turno % 3];
+  // muchos goles: composiciones con más sitio para la lista
+  if(comp === 'centro' && goles.length > 8) comp = 'izq';
+  if(comp === 'arriba' && goles.length > 6) comp = indice % 2 ? 'camposDer' : 'camposIzq';
 
-  if(!vertical){
-    let y = yTop;
-    if(imgCartel){
-      const rc = dibujarImagenPartido(ctx, imgCartel, mx, y, anchoUtil, (hayConv ? 340 : 470) - reservaInc, rotImg, 'centro');
-      y += rc.h + 30;
-    } else {
-      ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-      const t = `${NOMBRE_EQUIPO} vs ${p.rival}`;
-      ctx.font = `${fuenteAjustada(ctx, t, FUENTE_TITULO, 96, 40, anchoUtil)}px ${FUENTE_TITULO}`;
-      textoCartel(ctx, t, PAG_W / 2, y + 110, '#1e3a8a', '#fde047', 8, true);
-      y += 170;
-    }
-    if(!hayConv){
-      y += dibujarResultado(ctx, p, cuartos, mx, y, anchoUtil, false, !imgCartel);
-      y += dibujarGoles(ctx, goles, r, p, mx, y, anchoUtil, 400);
-      y += dibujarNoConvocados(ctx, noConv, mx, y, anchoUtil);
-    } else {
-      const altoBanda = Math.max(260, yTop + zonaMax - y);
-      let convW = conv.grupos ? 580 : 520;
-      if(conv.modo === 'imagen') convW = medirConvocatoriaImagen(conv.img, 560, altoBanda).w;
-      const colIzqW = anchoUtil - convW - 36;
-      const rcv = dibujaConv(mx + anchoUtil - convW, y, convW, altoBanda);
-      let yi = y;
-      yi += dibujarResultado(ctx, p, cuartos, mx, yi, colIzqW, true, !imgCartel);
-      yi += dibujarGoles(ctx, goles, r, p, mx, yi, colIzqW, Math.max(120, y + altoBanda - yi - 50));
-      yi += dibujarNoConvocados(ctx, noConv, mx, yi, colIzqW);
-      y = Math.max(yi, y + rcv.h);
-    }
-    yFin = y;
-  } else {
-    const lado = (indice % 2 === 0) ? 'izq' : 'der';
-    // Con convocatoria, la imagen cede altura para que los goles queden debajo de ella
-    // y la convocatoria tenga una columna ancha y alta (más legible).
-    const imgMaxW = hayConv ? 450 : 520;
-    const golesEst = goles.length ? 62 + goles.length * 42 + 8 : 104;
-    const imgMaxH = hayConv ? Math.max(420, zonaMax - golesEst - 30) : zonaMax;
-    const t = ajustarEnCaja(imgCartel.width, imgCartel.height, imgMaxW - 28, imgMaxH - 28);
-    const bw = t.w + 28;
-    const colOtraW = anchoUtil - bw - 40;
-    const xImg = lado === 'izq' ? mx : mx + anchoUtil - bw;
-    const xOtra = lado === 'izq' ? mx + bw + 40 : mx;
-    const rc = dibujarImagenPartido(ctx, imgCartel, xImg, yTop, bw, imgMaxH, rotImg, 'izq');
-    let yo = yTop;
-    yo += dibujarResultado(ctx, p, cuartos, xOtra, yo, colOtraW, true, !imgCartel);
-    // Con convocatoria: si los goles caben bajo la imagen (columna estrecha, sin usar), van allí
-    // y la convocatoria gana altura en la otra columna.
-    const libreBajoImg = yTop + zonaMax - (yTop + rc.h) - 30;
-    const golesBajoImagen = hayConv && libreBajoImg >= (goles.length ? 62 + goles.length * 30 : 104);
-    let yFinImg = yTop + rc.h;
-    if(golesBajoImagen){
-      yFinImg += 30 + dibujarGoles(ctx, goles, r, p, xImg, yTop + rc.h + 30, bw, libreBajoImg);
-    } else {
-      yo += dibujarGoles(ctx, goles, r, p, xOtra, yo, colOtraW, hayConv ? 190 : 330);
-    }
+  // fondo de color suave bajo la zona de la imagen, según la composición
+  const colCampos = 500, xCol = comp === 'camposIzq' ? mx : mx + W - colCampos;
+  const altoInc = w => dibujarIncidencias(ctx, cuartos, 0, 0, w, true);
+  ctx.fillStyle = tema.suave;
+  if(comp === 'camposIzq') ctx.fillRect(mx + colCampos + 24, 96, PAG_W, PAG_H);
+  else if(comp === 'camposDer') ctx.fillRect(0, 96, xCol - 24, PAG_H);
+
+  // cabecera: sección y número de partido
+  ctx.fillStyle = tema.base; ctx.fillRect(0, 0, PAG_W, 96);
+  escribir(ctx, `${seccion.tipo} ${seccion.temporada}`, mx, 66, 50, '#fff', { peso:800, maxW: 700 });
+  escribir(ctx, `Partido ${indice + 1} de ${seccion.partidos.length}`, PAG_W - mx, 64, 38, tema.acento, { alinear:'right' });
+
+  const convW = (w, h) => conv.modo === 'imagen' ? medirConvocatoriaImagen(conv.img, w, h).w : w;
+  const pintaConv = (x, y, w, h) => {
+    const cw = convW(w, h), cx = x + (w - cw) / 2;
+    return (conv.modo === 'imagen' ? dibujarConvocatoriaImagen(ctx, conv.img, cx, y, cw, h, rotConv)
+      : dibujarConvocatoriaManuscrita(ctx, conv.grupos || conv.texto, cx, y, cw, h, rotConv, semilla ^ 0x9e3779b9)).h;
+  };
+  const campo = (n, x, y, w, h) => dibujarCampoCuarto(ctx, x, y, w, h, n, cuartos.find(c => c.numero === n), p, tema);
+  const campos2x2 = (y, h) => { const cw = (W - gap) / 2, ch = (h - 20) / 2; [1,2,3,4].forEach(n => campo(n, mx + ((n - 1) % 2) * (cw + gap), y + Math.floor((n - 1) / 2) * (ch + 20), cw, ch)); };
+  // resultado + goles + convocatoria (o ausentes) apilados en una columna
+  const columnaInfo = (x, y, w, finY, conResultado) => {
+    if(conResultado) y += dibujarResultado(ctx, p, cuartos, x, y, w, tema) + 22;
+    const minConv = hayConv ? 400 : 0;
+    y += dibujarGoles(ctx, goles, r, x, y, w, Math.max(150, finY - y - minConv - 16), tema) + 16;
+    if(hayConv) pintaConv(x, y, w, finY - y); else dibujarNoConvocados(ctx, noConv, x, y, w);
+  };
+
+  if(comp === 'camposIzq' || comp === 'camposDer'){
+    const xi = comp === 'camposIzq' ? mx + colCampos + 60 : mx, wi = W - colCampos - 60;
+    const ch = (fin - top - 3 * 18) / 4;
+    [1,2,3,4].forEach(n => campo(n, xCol, top + (n - 1) * (ch + 18), colCampos, ch));
+    const rc = dibujarImagenPartido(ctx, img, xi, top + 6, wi, 420, rotImg, 'centro');
+    const ai = altoInc(wi);
+    // bloques apilados; el espacio que sobra se usa para el balance y se reparte entre ellos
+    let y = top + 6 + rc.h, finY = fin - (ai ? ai + 14 : 0);
+    const borrador = document.createElement('canvas').getContext('2d');
+    const hMax = finY - y - ALTO_RESULTADO - 60;
+    const maxGoles = Math.max(150, hMax - (hayConv ? 400 : 0));
+    const hGoles = dibujarGoles(borrador, goles, r, 0, 0, wi, maxGoles, tema);
+    const hConv = !hayConv ? 0 : conv.modo === 'imagen' ? medirConvocatoriaImagen(conv.img, wi, hMax - hGoles).h : medirManuscrita(borrador, conv.grupos || conv.texto, wi, hMax - hGoles).h;
+    let sobra = finY - y - ALTO_RESULTADO - hGoles - hConv - 3 * 26;
+    const conBalance = r.ok && sobra > 170;
+    if(conBalance) sobra -= 150;
+    const sep = 26 + Math.min(44, Math.max(0, sobra) / (conBalance ? 4 : 3));
+    y += sep; y += dibujarResultado(ctx, p, cuartos, xi, y, wi, tema) + sep;
+    dibujarGoles(ctx, goles, r, xi, y, wi, maxGoles, tema); y += hGoles + sep;
+    if(hayConv) pintaConv(xi, y, wi, hConv); else dibujarNoConvocados(ctx, noConv, xi, y, wi);
+    if(conBalance) dibujarBalanceHasta(ctx, seccion, indice, xi, finY - 124, wi, tema);
+    if(ai) dibujarIncidencias(ctx, cuartos, xi, fin - ai, wi, false);
+  } else if(comp === 'arriba'){
+    const ai = altoInc(W), hc = 700, yc = fin - hc, finZona = yc - 20 - (ai ? ai + 12 : 0);
+    ctx.fillStyle = tema.suave; ctx.fillRect(0, 96, PAG_W, 250);
+    const rc = dibujarImagenPartido(ctx, img, mx, top, W, (hayConv ? 370 : 330) - (ai ? 40 : 0), rotImg, 'centro');
+    const y = top + rc.h + 26;
     if(hayConv){
-      const altoConv = Math.max(220, yTop + zonaMax - yo - 10);
-      let cw = colOtraW;
-      if(conv.modo === 'imagen') cw = medirConvocatoriaImagen(conv.img, colOtraW, altoConv).w;
-      const rcv = dibujaConv(xOtra + (colOtraW - cw) / 2, yo + 10, cw, altoConv);
-      yo += 10 + rcv.h;
+      const wc = 560, wi = W - wc - 36, izq = indice % 2 === 0;
+      const xi = izq ? mx : mx + wc + 36, xc = izq ? mx + wi + 36 : mx;
+      const u = dibujarResultado(ctx, p, cuartos, xi, y, wi, tema) + 20;
+      dibujarGoles(ctx, goles, r, xi, y + u, wi, finZona - y - u, tema);
+      pintaConv(xc, y, wc, finZona - y);
+    } else {
+      const u = dibujarResultado(ctx, p, cuartos, mx, y, W, tema) + 20;
+      const g = dibujarGoles(ctx, goles, r, mx, y + u, W, finZona - y - u - 60, tema);
+      dibujarNoConvocados(ctx, noConv, mx, y + u + g, W);
     }
-    yo += dibujarNoConvocados(ctx, noConv, xOtra, yo, colOtraW);
-    yFin = Math.max(yFinImg, yo);
+    if(ai) dibujarIncidencias(ctx, cuartos, mx, finZona + 12, W, false);
+    campos2x2(yc, hc);
+  } else {
+    const ai = altoInc(W), wi = 450;
+    if(comp === 'centro'){
+      const hc = 680;
+      dibujarResultado(ctx, p, cuartos, mx, top, W, tema);
+      const yc = top + ALTO_RESULTADO + 40;
+      campos2x2(yc, hc);
+      let y = yc + hc + 20;
+      if(ai) y += dibujarIncidencias(ctx, cuartos, mx, y, W, false) + 14;
+      ctx.fillStyle = tema.suave; ctx.fillRect(0, y, PAG_W, PAG_H - y);
+      const izq = indice % 2 === 0, t = ajustarEnCaja(img.width, img.height, wi - 28, fin - y - 60), bw = t.w + 28;
+      dibujarImagenPartido(ctx, img, izq ? mx : mx + W - bw, y + 28, bw, fin - y - 32, rotImg, 'izq');
+      columnaInfo(izq ? mx + bw + 44 : mx, y + 22, W - bw - 44, fin - 4, false);
+    } else {
+      const hc = 700, yc = fin - hc, finZona = yc - 20 - (ai ? ai + 12 : 0), izq = comp === 'izq';
+      // imagen con los goles debajo; al otro lado, resultado y convocatoria
+      const golesAlto = goles.length ? 50 + Math.ceil(goles.length / (goles.length > 5 ? 2 : 1)) * 36 : 92;
+      const t = ajustarEnCaja(img.width, img.height, wi - 28, finZona - top - (hayConv ? golesAlto + 28 : 0) - 28), bw = t.w + 28;
+      const xi = izq ? mx : mx + W - wi, xo = izq ? mx + wi + 44 : mx, wo = W - wi - 44;
+      ctx.fillStyle = tema.suave; ctx.fillRect(izq ? 0 : xi - 22, 96, izq ? mx + wi + 22 : PAG_W, finZona - 96 + 6);
+      const rc = dibujarImagenPartido(ctx, img, xi + (wi - bw) / 2, top, bw, t.h + 28, rotImg, 'izq');
+      if(hayConv){
+        dibujarGoles(ctx, goles, r, xi, top + rc.h + 24, wi, finZona - top - rc.h - 28, tema);
+        const u = dibujarResultado(ctx, p, cuartos, xo, top, wo, tema) + 40;
+        pintaConv(xo, top + u, wo, finZona - top - u);
+      } else columnaInfo(xo, top, wo, finZona, true);
+      if(ai) dibujarIncidencias(ctx, cuartos, mx, finZona + 12, W, false);
+      campos2x2(yc, hc);
+    }
   }
+  dibujarPiePagina(ctx, num, leyendaGoles(goles), tema.base);
+  return canvas;
+}
 
-  // 4 campos (2 × 2) con el espacio que queda
-  if(altoInc){
-    dibujarIncidencias(ctx, cuartos, mx, yFin + 10, anchoUtil, false);
-    yFin += reservaInc;
-  }
-  const y0 = yFin + 16;
-  const celdaW = (anchoUtil - gap) / 2;
-  const celdaH = (finY - y0 - gap) / 2;
-  for(let n = 1; n <= 4; n++){
-    const col = (n - 1) % 2, fila = Math.floor((n - 1) / 2);
-    const cuarto = cuartos.find(c => c.numero === n);
-    dibujarCampoCuarto(ctx, mx + col * (celdaW + gap), y0 + fila * (celdaH + gap), celdaW, celdaH, n, cuarto, p);
-  }
-  dibujarLeyendaGoles(ctx, goles, PAG_H - 20);
-  return canvasADataUrl(canvas);
+/* ---------- los números de una sección (o de todo el libro) ---------- */
+function dibujarEstadisticasLibro(titulo, sub, partidos, tema, num){
+  const { canvas, ctx } = nuevoLienzo();
+  cabeceraGeneral(ctx, titulo, sub, tema);
+  const b = balancePartidos(partidos), js = estadisticasLibro(partidos), W = PAG_W - 140;
+  // balance
+  [[b.g, 'victorias'], [b.e, 'empates'], [b.p, 'derrotas'], [b.gf, 'goles a favor'], [b.gc, 'goles en contra']].forEach(([n, t], i) => {
+    const x = 70 + i * W / 5;
+    escribir(ctx, String(n), x, 370, 118, i === 0 ? tema.base : TINTA, { peso:800 });
+    escribir(ctx, t, x + 3, 406, 29, TINTA_SUAVE, { peso:600, maxW: W / 5 - 14 });
+  });
+  // goles partido a partido: a favor hacia arriba, en contra hacia abajo
+  const jug = partidos.map(p => ({ p, r: resultadoPartidoLibro(p, cuartosDe(p)) })).filter(z => z.r.ok);
+  escribir(ctx, 'Goles partido a partido', 70, 478, 40, TINTA, { peso:800 });
+  const maxA = Math.max(1, ...jug.map(z => z.r.ge)), maxC = Math.max(1, ...jug.map(z => z.r.gr));
+  const gy = 510, gh = 270, e = (gh - 64) / (maxA + maxC), eje = gy + 32 + maxA * e, paso = W / Math.max(jug.length, 6), an = Math.min(64, paso * .62);
+  jug.forEach((z, i) => {
+    const cx = 70 + paso * (i + .5);
+    ctx.fillStyle = tema.base; ctx.fillRect(cx - an / 2, eje - z.r.ge * e, an, z.r.ge * e);
+    ctx.fillStyle = '#aeb7ca'; ctx.fillRect(cx - an / 2, eje + 3, an, z.r.gr * e);
+    escribir(ctx, String(z.r.ge), cx, eje - z.r.ge * e - 7, Math.min(30, an * .8), tema.base, { peso:800, alinear:'center' });
+    escribir(ctx, String(z.r.gr), cx, eje + z.r.gr * e + 28, Math.min(26, an * .7), TINTA_SUAVE, { alinear:'center' });
+    if(jug.length <= 20 || i % 2 === 0) escribir(ctx, fechaCortaLibro(z.p.fecha), cx, gy + gh + 26, Math.min(23, paso * .4), TINTA_SUAVE, { peso:600, alinear:'center' });
+  });
+  ctx.fillStyle = TINTA; ctx.fillRect(70, eje, W, 3);
+  ctx.fillStyle = tema.base; ctx.fillRect(PAG_W - 430, 458, 20, 20); escribir(ctx, 'A favor', PAG_W - 402, 477, 26, TINTA_SUAVE, { peso:600 });
+  ctx.fillStyle = '#aeb7ca'; ctx.fillRect(PAG_W - 270, 458, 20, 20); escribir(ctx, 'En contra', PAG_W - 242, 477, 26, TINTA_SUAVE, { peso:600 });
+  // destacados
+  const lider = k => { const m = Math.max(0, ...js.map(j => j[k])); const l = m ? js.filter(j => j[k] === m).map(j => j.nombre) : []; return { m, t: !l.length ? '—' : l.length > 3 ? `${l.length} jugadores` : l.length > 1 ? l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1] : l[0] }; };
+  [['goles', 'Más goles'], ['asistencias', 'Más asistencias'], ['cuartosJugados', 'Más cuartos jugados']].forEach(([k, t], i) => {
+    const w = (W - 40) / 3, x = 70 + i * (w + 20), y = 848, l = lider(k);
+    ctx.fillStyle = i === 0 ? tema.oscuro : tema.suave; trazoRedondeado(ctx, x, y, w, 150, 12); ctx.fill();
+    const c1 = i === 0 ? '#fff' : TINTA, c2 = i === 0 ? tema.acento : tema.base;
+    escribir(ctx, t, x + 22, y + 42, 30, c1, { peso:600 });
+    const n = escribir(ctx, k === 'cuartosJugados' ? textoCuartos(l.m) : String(l.m), x + 22, y + 122, 84, c2, { peso:800 });
+    escribir(ctx, l.t, x + 22 + n + 18, y + 116, 48, c1, { maxW: w - n - 60 });
+  });
+  // tabla de jugadores, por dorsal; el mejor de cada columna, resaltado
+  const cols = [['partidos','Partidos',560],['cuartosJugados','Cuartos',700],['goles','Goles',820],['asistencias','Asist.',940],['cuartosPortero','De portero',1130]];
+  const y0 = 1046, alto = Math.min(46, (PAG_H - 84 - y0 - 34) / Math.max(js.length, 1)), t = Math.min(33, alto * .74);
+  cols.forEach(([, n, x]) => escribir(ctx, n, x, y0, 26, TINTA_SUAVE, { peso:600, alinear:'right' }));
+  escribir(ctx, 'Jugador', 150, y0, 26, TINTA_SUAVE, { peso:600 });
+  js.forEach((j, i) => {
+    const y = y0 + 14 + i * alto, base = y + alto * .74;
+    ctx.fillStyle = LINEA_LIBRO; ctx.fillRect(70, y, W, 2);
+    escribir(ctx, j.dorsal == null ? '–' : String(j.dorsal), 118, base, t, tema.base, { peso:800, alinear:'right' });
+    escribir(ctx, j.nombre, 150, base, t, TINTA, { maxW: 290 });
+    cols.forEach(([k, , x]) => {
+      const v = j[k], mejor = v > 0 && k !== 'cuartosPortero' && v === Math.max(...js.map(q => q[k]));
+      const txt = !v ? '–' : k === 'cuartosPortero' ? `${textoCuartos(v)} (${j.golesEncajados} enc.)` : k === 'cuartosJugados' ? textoCuartos(v) : String(v);
+      escribir(ctx, txt, x, base, t, mejor ? tema.base : v ? TINTA : '#a5aec1', { peso: mejor ? 800 : 600, alinear:'right' });
+    });
+  });
+  dibujarPiePagina(ctx, num, 'En color, el más alto de cada columna  ·  ½: medio cuarto por una sustitución  ·  enc.: goles encajados de portero', tema.base);
+  return canvas;
+}
+
+/* ---------- firmas ---------- */
+function dibujarFirmas(jugadores, num){
+  const { canvas, ctx } = nuevoLienzo();
+  cabeceraGeneral(ctx, 'Firmas', 'Para guardar un recuerdo de todo el equipo', TEMA_LIBRO);
+  const huecos = [...jugadores.map(j => j.nombre), 'Entrenador', 'Familia y amigos'];
+  const cols = huecos.length > 24 ? 3 : 2, filas = Math.ceil(huecos.length / cols), cw = (PAG_W - 140 + 40) / cols, ch = (PAG_H - 230 - 110) / filas;
+  huecos.forEach((n, i) => {
+    const x = 70 + (i % cols) * cw, y = 230 + 20 + (Math.floor(i / cols) + 1) * ch;
+    ctx.fillStyle = LINEA_LIBRO; ctx.fillRect(x, y - 40, cw - 40, 3);
+    escribir(ctx, n, x, y - 10, 29, TINTA_SUAVE, { peso:600, maxW: cw - 40 });
+  });
+  dibujarPiePagina(ctx, num, '', TEMA_LIBRO.base);
+  return canvas;
 }
 
 /* ---------- generación ---------- */
+let IMAGENES_FALLIDAS = 0; // imágenes que no se han podido bajar en la última generación
 async function descargarCartel(path){
   if(!path) return null;
   try {
     const { data, error } = await sb.storage.from('alevin-d-fotos').download(path);
-    if(error || !data) return null;
+    if(error || !data) throw error || new Error('sin datos');
     return await createImageBitmap(data);
-  } catch(e){ return null; }
+  } catch(e){ IMAGENES_FALLIDAS++; return null; }
 }
 // Modo de la convocatoria del entrenador en el libro: 'imagen' (captura del PDF),
 // 'manuscrita' (transcripción a mano) o 'ninguna'. Se recuerda en el dispositivo.
@@ -3050,83 +3276,125 @@ function leerModoConvLibro(){
   if(marcado){ try { localStorage.setItem('alevin_d_libro_conv', marcado.value); } catch(e){} return marcado.value; }
   try { return localStorage.getItem('alevin_d_libro_conv') || 'app'; } catch(e){ return 'app'; }
 }
-function claveSeleccionLibro(){
-  return [...(LIBRO_TIPOS_SEL || [])].sort().join(',') + '|' + leerModoConvLibro();
+// Páginas opcionales del libro. Se recuerda en el dispositivo.
+const EXTRAS_LIBRO = [['indice','Índice'],['equipo','El equipo'],['numeros','Estadísticas'],['firmas','Página de firmas']];
+function leerExtrasLibro(){
+  const cajas = [...document.querySelectorAll('.libro-extra')];
+  if(cajas.length){
+    const sel = cajas.filter(c => c.checked).map(c => c.value);
+    try { localStorage.setItem('alevin_d_libro_extras', sel.join(',')); } catch(e){}
+    return new Set(sel);
+  }
+  let g = null; try { g = localStorage.getItem('alevin_d_libro_extras'); } catch(e){}
+  return new Set(g == null ? EXTRAS_LIBRO.map(x => x[0]) : g.split(',').filter(Boolean));
 }
 async function generarPaginasLibro(progreso){
-  try { await document.fonts.load(`64px Bangers`); } catch(e){}
-  const modoConv = leerModoConvLibro();
+  try { await Promise.all([600, 700, 800].map(w => document.fonts.load(`${w} 64px "Barlow Condensed"`))); } catch(e){}
+  const modoConv = leerModoConvLibro(), extras = leerExtrasLibro();
   if(modoConv === 'manuscrita' || modoConv === 'app'){ try { await Promise.all([document.fonts.load(`700 40px Caveat`), document.fonts.load(`500 40px Caveat`)]); } catch(e){} }
   if(!LIBRO_DATOS) LIBRO_DATOS = await cargarDatosLibro();
+  IMAGENES_FALLIDAS = 0;
   const secciones = construirSeccionesLibro(LIBRO_TIPOS_SEL);
-  const total = secciones.reduce((s, sec) => s + 1 + sec.partidos.length, 0);
+  const todos = secciones.flatMap(s => s.partidos);
+  if(!todos.length) throw new Error('no hay partidos de los tipos marcados.');
+  const equipo = estadisticasLibro(todos), enlaces = [];
+
+  // 1) plan del libro: qué va en cada página (el índice necesita saber los números antes de dibujar)
+  const plan = [{ dibuja: () => dibujarPortadaLibro(secciones) }];
+  const filasIndice = secciones.flatMap(sec => [{ seccion: sec }, ...sec.partidos.map(p => ({ p, seccionDe: sec }))]);
+  const nIndice = extras.has('indice') ? Math.ceil(filasIndice.length / FILAS_INDICE) : 0;
+  for(let i = 0; i < nIndice; i++) plan.push({ indice: i });
+  if(extras.has('equipo') && equipo.length) plan.push({ dibuja: n => dibujarEquipo(equipo, n) });
+  const paginaDe = new Map();
+  let turnoH = 0, turnoV = 0;
+  secciones.forEach((sec, k) => {
+    paginaDe.set(sec, plan.length + 1);
+    plan.push({ dibuja: () => dibujarPortadaSeccion(sec, k) });
+    sec.partidos.forEach((p, i) => {
+      paginaDe.set(p, plan.length + 1);
+      plan.push({ dibuja: async n => {
+        const cuartos = cuartosDe(p).slice().sort((a,b) => a.numero - b.numero);
+        const img = await descargarCartel(p.foto_convocatoria_path);
+        // convocatoria: con los datos de la app, transcrita a mano o la captura del PDF
+        let conv = null;
+        if(modoConv === 'app'){
+          const gr = gruposConvocatoriaApp(LIBRO_DATOS.convocadosPorPartido[p.id], LIBRO_DATOS.noConvocadosPorPartido[p.id]);
+          if(gr.length) conv = { modo: 'manuscrita', grupos: gr };
+        }
+        else if(modoConv === 'manuscrita' && (p.convocatoria_texto || '').trim()) conv = { modo: 'manuscrita', texto: p.convocatoria_texto };
+        else if(modoConv === 'imagen' && p.convocatoria_img_path){
+          const ci = await descargarCartel(p.convocatoria_img_path);
+          if(ci) conv = { modo: 'imagen', img: ci };
+        }
+        const turno = img && img.height > img.width * 1.05 ? turnoV++ : turnoH++; // alterna composiciones
+        const c = dibujarPaginaPartido(sec, p, cuartos, LIBRO_DATOS.noConvocadosPorPartido[p.id], img, conv, i, turno, n);
+        if(img && img.close) img.close();
+        if(conv && conv.img && conv.img.close) conv.img.close();
+        return c;
+      } });
+    });
+    if(extras.has('numeros') && balancePartidos(sec.partidos).pj) plan.push({ dibuja: n => dibujarEstadisticasLibro(`${sec.tipo} en números`, periodoPartidos(sec.partidos), sec.partidos, sec.tema, n) });
+  });
+  if(extras.has('numeros') && secciones.length > 1 && balancePartidos(todos).pj) plan.push({ dibuja: n => dibujarEstadisticasLibro('Todos los partidos', periodoPartidos(todos), todos, TEMA_LIBRO, n) });
+  if(extras.has('firmas') && equipo.length) plan.push({ dibuja: n => dibujarFirmas(equipo, n) });
+
+  // 2) dibujar
   const paginas = [];
-  let hecho = 0;
-  for(const sec of secciones){
-    paginas.push(dibujarPortadaSeccion(sec));
-    progreso(++hecho, total);
-    for(const p of sec.partidos){
-      const cuartos = (LIBRO_DATOS.cuartosPorPartido[p.id] || []).slice().sort((a,b) => a.numero - b.numero);
-      const img = await descargarCartel(p.foto_convocatoria_path);
-      // convocatoria del entrenador (solo si el partido tiene PDF subido): captura o transcripción a mano
-      let conv = null;
-      if(modoConv === 'app'){
-        const gr = gruposConvocatoriaApp(LIBRO_DATOS.convocadosPorPartido[p.id], LIBRO_DATOS.noConvocadosPorPartido[p.id]);
-        if(gr.length) conv = { modo: 'manuscrita', grupos: gr };
-      }
-      else if(modoConv === 'manuscrita' && (p.convocatoria_texto || '').trim()) conv = { modo: 'manuscrita', texto: p.convocatoria_texto };
-      else if(modoConv === 'imagen' && p.convocatoria_img_path){
-        const ci = await descargarCartel(p.convocatoria_img_path);
-        if(ci) conv = { modo: 'imagen', img: ci };
-      }
-      paginas.push(dibujarPaginaPartido(sec, p, cuartos, LIBRO_DATOS.noConvocadosPorPartido[p.id], img, conv, paginas.length));
-      if(img && img.close) img.close();
-      if(conv && conv.img && conv.img.close) conv.img.close();
-      progreso(++hecho, total);
-      await new Promise(r => setTimeout(r, 0)); // deja respirar a la interfaz
-    }
+  for(let i = 0; i < plan.length; i++){
+    progreso(i + 1, plan.length);
+    const n = i + 1, pg = plan[i];
+    let canvas;
+    if(pg.indice != null){
+      const filas = filasIndice.slice(pg.indice * FILAS_INDICE, (pg.indice + 1) * FILAS_INDICE).map(f => f.seccion
+        ? { seccion: true, tema: f.seccion.tema, texto: `${f.seccion.tipo} ${f.seccion.temporada}`, periodo: periodoPartidos(f.seccion.partidos), pagina: paginaDe.get(f.seccion) }
+        : { p: f.p, tema: f.seccionDe.tema, pagina: paginaDe.get(f.p) });
+      canvas = dibujarIndice(filas, n, pg.indice + 1, nIndice, enlaces);
+    } else canvas = await pg.dibuja(n);
+    paginas.push(canvasADataUrl(canvas));
+    canvas.width = canvas.height = 0; // libera memoria (importa en el móvil)
+    await new Promise(r => setTimeout(r, 0)); // deja respirar a la interfaz
   }
-  return paginas;
+  return { paginas, enlaces };
 }
 function seleccionTiposLibro(){
   const marcados = [...document.querySelectorAll('.libro-tipo:checked')].map(c => parseInt(c.value, 10));
   LIBRO_TIPOS_SEL = new Set(marcados);
   return LIBRO_TIPOS_SEL;
 }
-async function prepararLibro(boton, estadoId){
+async function prepararLibro(estadoId, escala){
   const sel = seleccionTiposLibro();
   const estado = document.getElementById(estadoId);
   if(!sel.size){ estado.innerHTML = '<div class="aviso">Marca al menos un tipo de partido.</div>'; return null; }
   if(LIBRO_GENERANDO) return null;
   LIBRO_GENERANDO = true;
+  ESCALA_LIBRO = escala;
   try {
     estado.innerHTML = '<span class="spinner"></span><span id="libro-prog">Preparando…</span>';
     LIBRO_DATOS = await cargarDatosLibro(); // siempre datos frescos
-    const paginas = await generarPaginasLibro((h, t) => {
+    const libro = await generarPaginasLibro((h, t) => {
       const el = document.getElementById('libro-prog'); if(el) el.textContent = `Dibujando página ${h} de ${t}…`;
     });
-    LIBRO_PAGINAS = { clave: claveSeleccionLibro(), paginas };
-    estado.innerHTML = `<div class="ok">Libro listo: ${paginas.length} páginas.</div>`;
-    return LIBRO_PAGINAS;
+    const nf = IMAGENES_FALLIDAS;
+    estado.innerHTML = `<div class="ok">Libro listo: ${libro.paginas.length} páginas.</div>`
+      + (nf ? `<div class="aviso">No se ${nf === 1 ? 'ha podido bajar 1 imagen' : `han podido bajar ${nf} imágenes`}: revisa la conexión y vuelve a generarlo.</div>` : '');
+    return libro;
   } catch(e){
-    estado.innerHTML = `<div class="aviso">No se pudo generar el libro: ${e.message}</div>`;
+    estado.innerHTML = `<div class="aviso">No se pudo generar el libro: ${escHtml(e.message)}</div>`;
     return null;
   } finally { LIBRO_GENERANDO = false; }
 }
 async function verLibro(boton){
   await conSpinner(boton, 'Generando…', async () => {
-    const libro = await prepararLibro(boton, 'libro-estado');
+    const libro = await prepararLibro('libro-estado', 1);
     if(!libro) return;
     document.getElementById('libro-paginas').innerHTML = libro.paginas.map((src, i) =>
-      `<img class="libro-pagina" src="${src}" alt="Página ${i + 1}">`).join('');
+      `<img class="libro-pagina" loading="lazy" decoding="async" width="${PAG_W}" height="${PAG_H}" src="${src}" alt="Página ${i + 1}">`).join('');
   });
 }
 async function descargarLibroPdf(boton){
   if(!window.jspdf){ return avisarError('No se ha cargado la librería de PDF (jsPDF). Comprueba la conexión y recarga.'); }
   await conSpinner(boton, 'Generando PDF…', async () => {
-    let libro = LIBRO_PAGINAS;
-    const sel = seleccionTiposLibro();
-    if(!libro || libro.clave !== claveSeleccionLibro()) libro = await prepararLibro(boton, 'libro-estado');
+    const libro = await prepararLibro('libro-estado', 1.6); // más resolución que en pantalla, para imprimir
     if(!libro) return;
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
@@ -3134,8 +3402,13 @@ async function descargarLibroPdf(boton){
       if(i > 0) doc.addPage();
       doc.addImage(src, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
     });
-    const nombresTipos = TIPOS_PARTIDO.filter(t => sel.has(t.id)).map(t => t.nombre).join('-');
-    const nombre = `Libro Alevin D ${sel.size === TIPOS_PARTIDO.length ? 'completo' : nombresTipos}.pdf`.replace(/[^\w .-]/g, '');
+    libro.enlaces.forEach(e => { // el índice es pulsable
+      const k = 210 / PAG_W;
+      doc.setPage(e.pagina); doc.link(e.x * k, e.y * k, e.w * k, e.h * k, { pageNumber: e.destino });
+    });
+    const sel = LIBRO_TIPOS_SEL, conPartidos = TIPOS_PARTIDO.filter(t => PARTIDOS.some(p => p.tipo_partido_id === t.id));
+    const nombresTipos = conPartidos.filter(t => sel.has(t.id)).map(t => t.nombre).join('-');
+    const nombre = `Libro Alevin D ${conPartidos.every(t => sel.has(t.id)) ? 'completo' : nombresTipos}.pdf`.replace(/[^\w .-]/g, '');
     doc.save(nombre);
   });
 }
@@ -3148,6 +3421,7 @@ function renderLibro(){
   const conteo = {};
   PARTIDOS.forEach(p => { conteo[p.tipo_partido_id] = (conteo[p.tipo_partido_id] || 0) + 1; });
   const selActual = LIBRO_TIPOS_SEL;
+  const extras = leerExtrasLibro();
   const checks = TIPOS_PARTIDO.map(t => `
     <label class="libro-opcion">
       <input type="checkbox" class="libro-tipo" value="${t.id}" ${(!selActual || selActual.has(t.id)) ? 'checked' : ''} ${conteo[t.id] ? '' : 'disabled'}>
@@ -3156,12 +3430,16 @@ function renderLibro(){
   main.innerHTML = `
     <div class="card">
       <h2>Libro de temporada</h2>
-      <p class="nota">Una página por partido, por fecha y agrupadas por tipo: imagen, convocatoria, resultado, goleadores y alineaciones de los 4 cuartos.</p>
+      <p class="nota">Portada con las fechas, una sección por tipo de partido y una página por partido con imagen, resultado, goles, convocatoria y los 4 cuartos.</p>
       <h3>Partidos que se incluyen</h3>
       <div class="libro-tipos">${checks || '<span class="muted">Aún no hay tipos de partido.</span>'}</div>
       <div class="acciones" style="margin-top:0;">
         <button class="btn sec" type="button" onclick="marcarTodosTiposLibro(true)">Todos</button>
         <button class="btn sec" type="button" onclick="marcarTodosTiposLibro(false)">Ninguno</button>
+      </div>
+      <h3>Páginas adicionales</h3>
+      <div class="libro-tipos">
+        ${EXTRAS_LIBRO.map(([v, t]) => `<label class="libro-opcion"><input type="checkbox" class="libro-extra" value="${v}" ${extras.has(v) ? 'checked' : ''}> ${t}</label>`).join('')}
       </div>
       <h3>Convocatoria del entrenador</h3>
       <div class="libro-tipos">

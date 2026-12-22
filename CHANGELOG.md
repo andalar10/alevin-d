@@ -2,6 +2,17 @@
 
 Histórico funcional del proyecto (qué cambia para el usuario, no detalles técnicos de implementación).
 
+## 2026-12-22 (4) — Libro de temporada rediseñado: portada con fechas, índice, estadísticas y páginas variadas
+
+- **Portada general** con el equipo, la temporada y los **meses de inicio y fin del libro** (p.ej. "Septiembre – diciembre de 2026"), calculados con los partidos incluidos.
+- **Páginas nuevas**, que se pueden quitar una a una en la pantalla del libro: **Índice** (fecha, rival, resultado y página; en el PDF se pulsa y lleva al partido), **El equipo** (camisetas con dorsal), **Estadísticas** (una por sección y otra con todos los partidos: balance, gráfico de goles, destacados y tabla de jugadores) y **Firmas**.
+- **Un color por tipo de partido** (Pretemporada naranja, Liga azul, Amistoso verde azulado). Cada sección abre con su portada, sus fechas y su balance.
+- **Las páginas de partido alternan seis distribuciones** según la imagen sea horizontal o vertical. Las que tienen sitio añaden "Así íbamos", el balance del equipo hasta ese partido.
+- **Más legible**: marcador grande con etiqueta "¡Victoria!", nombres largos de rivales en dos líneas, dorsal de cada jugador en el campo, letra más limpia y número de página. El PDF sale con más resolución para imprimir.
+- **Partidos sin imagen**: se dibuja un cartel con los equipos, la fecha y la hora.
+- Si alguna imagen no se puede bajar, se avisa al terminar.
+- Se mantienen las opciones de convocatoria y todos los datos que ya salían en cada partido.
+
 ## 2026-12-22 (3) — Entrar con Google
 
 - **Nuevo botón "Entrar con Google"** en la pantalla de acceso, como en las otras apps. Hay que elegir la cuenta `andres.alarcon@gmail.com`, que sigue siendo la única con acceso.
