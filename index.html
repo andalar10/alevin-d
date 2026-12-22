@@ -2321,7 +2321,7 @@ const FUENTE_TITULO = "'Barlow Condensed', 'Arial Narrow', 'Roboto Condensed', s
 const PAG_W = 1240, PAG_H = 1754; // A4 a 150 ppp
 const ORDEN_VISUAL_LINEAS = ['delantero','media_punta','medio','defensa','portero']; // arriba → abajo
 
-let LIBRO_TIPOS_SEL = null;   // Set de ids de tipo de partido seleccionados (null = todos)
+let LIBRO_TIPOS_SEL = null;   // Set de ids de tipo de partido seleccionados (null = sin elegir: todos menos pretemporada)
 let LIBRO_DATOS = null;       // datos cargados de todos los partidos
 let LIBRO_GENERANDO = false;
 
@@ -2561,28 +2561,35 @@ function cabeceraGeneral(ctx, titulo, sub, tema){
 }
 
 /* ---------- portada general ---------- */
-function dibujarPortadaLibro(secciones){
+// Portada con el escudo del club y sus colores (marino, celeste y blanco).
+const COLOR_CLUB = { marino:'#0a143e', celeste:'#8fdcf7' };
+let ESCUDO_CLUB = null; // se descarga una vez
+async function cargarEscudo(){
+  if(ESCUDO_CLUB) return ESCUDO_CLUB;
+  try {
+    const img = new Image(); img.src = 'icons/escudo-san-cayetano.png';
+    await img.decode();
+    return ESCUDO_CLUB = img;
+  } catch(e){ IMAGENES_FALLIDAS++; return null; }
+}
+async function dibujarPortadaLibro(secciones){
+  const escudo = await cargarEscudo();
   const { canvas, ctx } = nuevoLienzo();
+  const { marino, celeste } = COLOR_CLUB, cx = PAG_W / 2, corte = 1090;
   const partidos = secciones.flatMap(s => s.partidos);
-  ctx.fillStyle = TEMA_LIBRO.oscuro; ctx.fillRect(0, 0, PAG_W, PAG_H);
-  // la D-campo, enorme y saliéndose de la página
-  ctx.save(); ctx.translate(620, 150); ctx.rotate(.1);
-  const lon = 840; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(lon*.386,0); ctx.arc(lon*.386, lon/2, lon/2, -Math.PI/2, Math.PI/2); ctx.lineTo(0,lon); ctx.closePath();
-  ctx.save(); ctx.clip(); dibujarCesped(ctx, 0, 0, lon, lon, 8); ctx.restore();
-  dibujarDCampo(ctx, 0, 0, lon, '#fff');
-  ctx.restore();
-  escribir(ctx, 'LIBRO DE', 80, 190, 92, '#fff', { peso:800 });
-  escribir(ctx, 'TEMPORADA', 80, 276, 92, '#fff', { peso:800, maxW: 440 });
   const temporadas = [...new Set(secciones.map(s => s.temporada))].filter(Boolean);
-  escribir(ctx, temporadas.length > 1 ? `${temporadas[0]} / ${temporadas[temporadas.length - 1]}` : (temporadas[0] || ''), 78, 400, 132, TEMA_LIBRO.acento, { peso:800, maxW: 440 });
-  // equipo
-  escribir(ctx, NOMBRE_EQUIPO, 70, 1330, 270, '#fff', { peso:800, maxW: PAG_W - 140 });
-  escribir(ctx, NOMBRE_COMPLETO_EQUIPO.replace(NOMBRE_EQUIPO, '').trim(), 78, 1420, 92, '#fff', { peso:600, maxW: PAG_W - 160 });
-  // fechas del libro
-  ctx.fillStyle = TEMA_LIBRO.acento; ctx.fillRect(0, 1490, PAG_W, 110);
-  escribir(ctx, periodoPartidos(partidos), 78, 1564, 62, TEMA_LIBRO.oscuro, { peso:800, maxW: PAG_W - 160 });
+  const centro = (t, y, tam, color, peso, maxW = PAG_W - 140) => escribir(ctx, t, cx, y, tam, color, { peso, alinear:'center', maxW });
+  ctx.fillStyle = celeste; ctx.fillRect(0, 0, PAG_W, corte);
+  ctx.fillStyle = marino; ctx.fillRect(0, corte, PAG_W, PAG_H - corte);
+  centro('LIBRO DE TEMPORADA', 150, 92, marino, 800);
+  if(escudo){ const h = 800, w = h * escudo.width / escudo.height; ctx.drawImage(escudo, cx - w / 2, 208, w, h); }
+  // franja a rayas, como las del escudo
+  for(let i = 0, n = 31, a = PAG_W / n; i < n; i++){ ctx.fillStyle = i % 2 ? '#fff' : marino; ctx.fillRect(i * a, corte - 26, a + 1, 52); }
+  centro(NOMBRE_EQUIPO, 1345, 220, '#fff', 800);
+  centro(`Temporada ${temporadas.length > 1 ? `${temporadas[0]} a ${temporadas[temporadas.length - 1]}` : (temporadas[0] || '')}`, 1450, 84, celeste, 700);
+  centro(periodoPartidos(partidos), 1566, 58, '#fff', 700);
   const tipos = [...new Set(secciones.map(s => s.tipo))].join(' · ');
-  escribir(ctx, `${tipos}  ·  ${partidos.length} ${partidos.length === 1 ? 'partido' : 'partidos'}`, 78, 1676, 42, '#d5def7', { peso:600, maxW: PAG_W - 160 });
+  centro(`${tipos}  ·  ${partidos.length} ${partidos.length === 1 ? 'partido' : 'partidos'}`, 1640, 40, celeste, 600);
   return canvas;
 }
 
@@ -2669,11 +2676,11 @@ function dibujarPortadaSeccion(seccion, indice){
   escribir(ctx, periodoPartidos(seccion.partidos), 74, 1165, 46, '#fff', { peso:600, maxW: PAG_W - 150 });
   // balance
   ctx.fillStyle = t.oscuro; ctx.fillRect(0, 1290, PAG_W, PAG_H - 1290);
-  const datos = [[b.pj, b.pj === 1 ? 'partido' : 'partidos'], [b.g, b.g === 1 ? 'victoria' : 'victorias'], [b.e, b.e === 1 ? 'empate' : 'empates'], [b.p, b.p === 1 ? 'derrota' : 'derrotas'], [b.gf, 'goles a favor']];
+  const datos = [[b.pj, b.pj === 1 ? 'partido' : 'partidos'], [b.g, b.g === 1 ? 'victoria' : 'victorias'], [b.e, b.e === 1 ? 'empate' : 'empates'], [b.p, b.p === 1 ? 'derrota' : 'derrotas'], [b.gf, 'goles a favor'], [b.gc, 'goles en contra']];
   const cw = (PAG_W - 140) / datos.length;
   datos.forEach(([n, txt], i) => {
-    escribir(ctx, String(n), 74 + i * cw, 1500, 170, i === 1 ? t.acento : '#fff', { peso:800, maxW: cw - 20 });
-    escribir(ctx, txt, 78 + i * cw, 1550, 34, '#fff', { peso:600, maxW: cw - 16 });
+    escribir(ctx, String(n), 74 + i * cw, 1490, 150, i === 1 ? t.acento : '#fff', { peso:800, maxW: cw - 20 });
+    escribir(ctx, txt, 77 + i * cw, 1538, 30, '#fff', { peso:600, maxW: cw - 16 });
   });
   return canvas;
 }
@@ -3422,9 +3429,13 @@ function renderLibro(){
   PARTIDOS.forEach(p => { conteo[p.tipo_partido_id] = (conteo[p.tipo_partido_id] || 0) + 1; });
   const selActual = LIBRO_TIPOS_SEL;
   const extras = leerExtrasLibro();
+  // la pretemporada viene desmarcada, salvo que no haya partidos de otro tipo
+  const esPre = t => /^pretemporada/i.test(t.nombre);
+  const hayOtros = TIPOS_PARTIDO.some(t => conteo[t.id] && !esPre(t));
+  const marcado = t => selActual ? selActual.has(t.id) : !(esPre(t) && hayOtros);
   const checks = TIPOS_PARTIDO.map(t => `
     <label class="libro-opcion">
-      <input type="checkbox" class="libro-tipo" value="${t.id}" ${(!selActual || selActual.has(t.id)) ? 'checked' : ''} ${conteo[t.id] ? '' : 'disabled'}>
+      <input type="checkbox" class="libro-tipo" value="${t.id}" ${marcado(t) ? 'checked' : ''} ${conteo[t.id] ? '' : 'disabled'}>
       ${t.nombre} <span class="muted">(${conteo[t.id] || 0})</span>
     </label>`).join('');
   main.innerHTML = `

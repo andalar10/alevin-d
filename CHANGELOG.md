@@ -2,6 +2,12 @@
 
 Histórico funcional del proyecto (qué cambia para el usuario, no detalles técnicos de implementación).
 
+## 2026-12-22 (5) — Libro: portada con el escudo, sin pretemporada por defecto y goles en contra
+
+- **Portada nueva con el escudo de San Cayetano** y los colores del club (marino, celeste y blanco). Mantiene la temporada y los meses de inicio y fin.
+- **La pretemporada viene desmarcada** al abrir la pantalla del libro; se puede marcar para incluirla. Si solo hay partidos de pretemporada, sí viene marcada.
+- **La portada de cada sección añade los goles en contra** junto a los goles a favor.
+
 ## 2026-12-22 (4) — Libro de temporada rediseñado: portada con fechas, índice, estadísticas y páginas variadas
 
 - **Portada general** con el equipo, la temporada y los **meses de inicio y fin del libro** (p.ej. "Septiembre – diciembre de 2026"), calculados con los partidos incluidos.

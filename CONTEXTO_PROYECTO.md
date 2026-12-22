@@ -81,6 +81,7 @@ El PDF de la convocatoria se procesa en el navegador con pdf.js (cargado bajo de
 ## Diseño del libro (desde 2026-12-22)
 
 - `generarPaginasLibro` hace primero un plan de páginas (para que el índice sepa los números) y luego dibuja. Orden: `dibujarPortadaLibro`, `dibujarIndice`, `dibujarEquipo`, y por sección `dibujarPortadaSeccion`, `dibujarPaginaPartido` y `dibujarEstadisticasLibro`; al final, estadísticas globales y `dibujarFirmas`.
+- La portada usa `icons/escudo-san-cayetano.png` (PNG transparente sacado del cartel de la Jornada 7, porque no había un original suelto; si aparece uno mejor, basta con sustituir el fichero).
 - Colores por tipo en `TEMAS_LIBRO`; letra en `FUENTE_TITULO` (Barlow Condensed; sustituye a Bangers). Los textos se escriben con `escribir()`.
 - `dibujarPaginaPartido` tiene 6 composiciones: arriba / camposIzq / camposDer (imagen horizontal o sin imagen) e izq / centro / der (vertical).
 - La vista previa usa `ESCALA_LIBRO` 1 y el PDF 1,6 (unos 240 ppp). Páginas opcionales en `EXTRAS_LIBRO`.
