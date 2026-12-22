@@ -38,7 +38,8 @@ async function redPrimero(request) {
   const cache = await caches.open(APP_CACHE);
   try {
     const resp = await fetch(request);
-    if (guardable(resp)) cache.put(request, resp.clone());
+    // La vuelta del login con Google (?code=…) no se guarda
+    if (guardable(resp) && !new URL(request.url).search) cache.put(request, resp.clone());
     return resp;
   } catch (e) {
     const guardada = await cache.match(request, { ignoreSearch: true });

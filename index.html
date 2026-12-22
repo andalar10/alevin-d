@@ -67,6 +67,8 @@
 
   main{max-width:77.5rem;margin:0 auto;padding:var(--e4) max(var(--margen),env(safe-area-inset-right)) calc(var(--e6) + var(--nav-movil)) max(var(--margen),env(safe-area-inset-left));}
   #auth-gate{max-width:24rem;margin:12vh auto 0;}
+  #auth-google{width:100%;min-height:3rem;margin-bottom:var(--e4);gap:var(--e3);}
+  #auth-google svg{width:1.25rem;height:1.25rem;flex:none;}
 
   /* ============ BLOQUES ============ */
   .card{background:var(--papel);border:1px solid var(--borde);border-radius:var(--r2);padding:clamp(.875rem,2vw,1.5rem);margin-bottom:var(--e4);min-width:0;}
@@ -281,7 +283,9 @@
 <div id="auth-gate" class="card">
   <h2>Alevín D</h2>
   <div id="auth-msg" role="alert"></div>
-  <div id="auth-form">
+  <button id="auth-google" type="button" class="btn sec" onclick="entrarConGoogle(this)"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.7 1.2 9.2 3.6l6.9-6.9C35.9 2.4 30.5 0 24 0 14.6 0 6.5 5.4 2.6 13.2l8 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M47 24.6c0-1.6-.2-3.1-.4-4.6H24v9h12.9c-.6 3-2.200 5.500-4.800 7.200l7.700 6C44.400 38 47 31.900 47 24.600z"/><path fill="#FBBC05" d="M10.500 28.600a14.500 14.500 0 0 1 0-9.200l-8-6.200a24 24 0 0 0 0 21.600l8-6.200z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.500-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z"/></svg>Entrar con Google</button>
+  <details id="auth-form" class="linea-plegable">
+    <summary>Entrar con contraseña</summary>
     <div class="fila"><div><label for="auth-email">Email</label>
     <input id="auth-email" type="email" autocomplete="username" placeholder="tu@email.com" value="andres.alarcon@gmail.com"></div></div>
     <div class="fila"><div><label for="auth-password">Contraseña</label>
@@ -290,8 +294,8 @@
       <button id="auth-entrar" class="btn" onclick="entrar(this)">Entrar</button>
       <button class="btn sec" onclick="crearCuenta(this)">Crear cuenta (solo la primera vez)</button>
     </div>
-    <p class="nota">La sesión se mantiene guardada en este dispositivo: no hace falta volver a entrar cada partido.</p>
-  </div>
+  </details>
+  <p class="nota">La sesión se mantiene guardada en este dispositivo: no hace falta volver a entrar cada partido.</p>
 </div>
 
 <div id="app" class="oculto">
@@ -323,7 +327,12 @@
 const SUPABASE_URL = 'https://fxgjzfpasyxwiegmiwzb.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_xR-MTLBo-EU6l7h54jyPYQ_LqmdN71A';
 const EMAIL_AUTORIZADO = 'andres.alarcon@gmail.com';
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+// Si Google devuelve un error, llega en la dirección: se lee antes de que Supabase la limpie.
+const ERROR_VUELTA_GOOGLE = (() => {
+  const q = new URLSearchParams(location.search), h = new URLSearchParams(location.hash.slice(1));
+  return q.get('error') || h.get('error');
+})();
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce' } });
 
 /* ============================================================
    INTERFAZ — avisos, estados de carga/vacío/error, foco y mando
@@ -576,6 +585,22 @@ function irAPartidoActual(){
 /* ============================================================
    AUTENTICACIÓN
    ============================================================ */
+// Mismo acceso con Google que el resto de apps. Se propone la cuenta autorizada,
+// pero Google deja elegir; quien decide el acceso a los datos son las políticas RLS.
+async function entrarConGoogle(boton){
+  const msg = document.getElementById('auth-msg');
+  msg.innerHTML = '';
+  await conSpinner(boton, 'Abriendo Google…', async () => {
+    const { error } = await sb.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: new URL('./', location.href).href, // siempre la dirección permitida en Supabase, también desde /index.html
+        queryParams: { prompt: 'select_account', login_hint: EMAIL_AUTORIZADO }
+      }
+    });
+    if(error) msg.innerHTML = '<div class="aviso">No se ha podido abrir Google. Comprueba la conexión y vuelve a intentarlo.</div>';
+  });
+}
 async function entrar(boton){
   const email = document.getElementById('auth-email').value.trim();
   const password = document.getElementById('auth-password').value;
@@ -618,8 +643,15 @@ async function cambiarContrasena(){
 }
 
 async function initAuth(){
+  const volvioDeGoogle = !!ERROR_VUELTA_GOOGLE || new URLSearchParams(location.search).has('code');
   const { data:{ session } } = await sb.auth.getSession();
   SESSION = session;
+  if(volvioDeGoogle){
+    history.replaceState(null, '', location.pathname); // que al recargar no se repita la vuelta de Google
+    if(!session) document.getElementById('auth-msg').innerHTML = ERROR_VUELTA_GOOGLE === 'access_denied'
+      ? '<div class="aviso">Has cancelado el acceso con Google.</div>'
+      : '<div class="aviso">No se ha podido completar el acceso con Google. Vuelve a intentarlo.</div>';
+  }
   sb.auth.onAuthStateChange((_evt, s) => { SESSION = s; pintarAuth(); });
   pintarAuth();
 }
@@ -632,7 +664,10 @@ function pintarAuth(){
   if (logueado){ if(!CARGA_INICIADA){ CARGA_INICIADA = true; cargarTodo(); } }
   else if (emailSesion && emailSesion !== EMAIL_AUTORIZADO.toLowerCase()){
     document.getElementById('auth-msg').innerHTML =
-      `<div class="aviso">El email con el que has entrado (${emailSesion}) no coincide con el autorizado (${EMAIL_AUTORIZADO}).</div>`;
+      `<div class="aviso">El email con el que has entrado (${escHtml(emailSesion)}) no coincide con el autorizado (${EMAIL_AUTORIZADO}). Vuelve a pulsar «Entrar con Google» y elige esa cuenta.</div>`;
+    // Se cierra solo aquí, sin tocar la sesión de esa cuenta en las otras apps.
+    SESSION = null;
+    setTimeout(() => sb.auth.signOut({ scope: 'local' }), 0);
   }
 }
 

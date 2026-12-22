@@ -2,6 +2,17 @@
 
 Histórico funcional del proyecto (qué cambia para el usuario, no detalles técnicos de implementación).
 
+## 2026-12-22 (3) — Entrar con Google
+
+- **Nuevo botón "Entrar con Google"** en la pantalla de acceso, como en las otras apps. Hay que elegir la cuenta `andres.alarcon@gmail.com`, que sigue siendo la única con acceso.
+- **La contraseña sigue funcionando**: está plegada debajo, en "Entrar con contraseña".
+- Si se elige otra cuenta de Google, la app lo avisa y deja volver a elegir. También avisa si se cancela o falla el acceso.
+
+### Comprobaciones clave
+
+- Funciones que deben seguir presentes: `entrarConGoogle`, `entrar`, `crearCuenta`, `cambiarContrasena`.
+- La dirección de la app tiene que estar en Supabase → Authentication → URL Configuration → Redirect URLs.
+
 ## 2026-12-22 (2) — Icono nuevo de la app
 
 - **El icono pasa a ser una "D" que es a la vez un campo de fútbol**, con su línea central y su círculo, en blanco y verde sobre el azul de la app. Sustituye al balón con la "D" debajo, que se leía mal en pequeño.
