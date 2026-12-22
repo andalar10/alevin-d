@@ -2,6 +2,26 @@
 
 Histórico funcional del proyecto (qué cambia para el usuario, no detalles técnicos de implementación).
 
+## 2026-12-22 — Rediseño completo: marcador grande y adaptado a móvil, tablet, ordenador y TV
+
+- **Ficha del partido con marcador grande**: resultado, parciales de los 4 cuartos (al pulsar uno se abre ese cuarto) y goleadores, todo arriba. Después van la convocatoria y los cuartos; el resultado oficial, la imagen, el PDF y "Eliminar partido" pasan al bloque "Datos del partido", más abajo (en ordenador, a la derecha).
+- **Menú inferior en el móvil**: Actual, Partidos, Jugadores, Estadísticas y Más (Libro, Admin y Salir). Antes el menú se salía de la pantalla.
+- **Marcador del cuarto**: botones − y + grandes. **Si se escribe el número a mano en un cuarto ya guardado, ahora se guarda** (antes solo se guardaba con +1/−1 o al guardar la alineación). Al sumar goles ya no se pierde el goleador que se estuviera eligiendo.
+- **Campo de juego con sus líneas**, el dorsal de cada jugador en grande y su nombre y posición debajo.
+- **Borrar un gol pide confirmación**, y todos los botones son más grandes para evitar toques por error.
+- **Los fallos de conexión se distinguen de "no hay datos"**: aparece un aviso con botón "Reintentar" en vez de "Aún no hay partidos". Si no se puede leer un partido, no se muestra vacío. El libro no se genera si falta algún dato por leer.
+- **Avisos que no bloquean la pantalla**, con confirmación al guardar. Los errores se quedan hasta cerrarlos.
+- **Partidos y Jugadores**: primero el listado y el formulario de alta plegado. Fechas legibles ("sáb 19 dic · 10:30") y etiqueta de ganado, empate o perdido.
+- **Al volver a la app desde otra ya no se recarga sola**, para no perder lo que se esté rellenando. Para ver cambios hechos en otro dispositivo hay que volver a abrir la pantalla o recargar.
+- **Tablet**: campo y goles en paralelo; la app instalada ya puede girarse. **Ordenador**: ficha a dos columnas. **TV**: letra grande, márgenes y manejo con las flechas del mando.
+
+### Comprobaciones clave (además de las funciones marcadoras)
+
+- A 390 px de ancho no hay desplazamiento horizontal y el menú inferior se ve entero.
+- En un cuarto guardado, el marcador se guarda con −/+ y también al escribirlo a mano.
+- Sin conexión sale "No se han podido cargar los datos", nunca "Aún no hay partidos".
+- Funciones nuevas que deben seguir presentes: `avisar`, `estadoVista`, `falloDetallePartido`, `htmlMarcadorPartido`, `guardarMarcadorEscrito`, `irACuarto`, `moverFoco`.
+
 ## 2026-12-19 (5) — El nombre se queda fijo en la tabla de estadísticas
 
 - **La columna del jugador queda fija a la izquierda** al desplazar la tabla de Estadísticas hacia la derecha (en el móvil, donde no caben todas las columnas), de modo que siempre se ve de quién es cada fila. Una pequeña sombra la separa del resto.
