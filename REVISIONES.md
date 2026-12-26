@@ -2,14 +2,14 @@
 
 Estado de cada revisión y lo que queda por hacer. Se actualiza con cada cambio que resuelva un punto.
 
-## 2026-12-26 · Seguridad · corregido
+## 2026-12-26 · Seguridad · corregido, falta activar la dirección nueva
 Versión revisada: `4fe9854`, la publicada. Incluye el código, los permisos de la base de datos y los de las fotos.
 
 ### Crítico o alto
 - Nada encontrado. Las 11 tablas y las fotos solo aceptan la cuenta autorizada, las fotos son privadas y no hay claves secretas en el código.
 
 ### Medio
-- [x] La app comparte dirección (`andalar10.github.io`) con otros proyectos, así que comparten también el almacén del navegador donde está la sesión. Conviene darle una dirección propia.
+- [ ] (Publicada en https://alevin-d.vercel.app; falta autorizarla en las Redirect URLs de Supabase, cambiar el enlace de la home y redirigir la dirección antigua.) La app comparte dirección (`andalar10.github.io`) con otros proyectos, así que comparten también el almacén del navegador donde está la sesión. Conviene darle una dirección propia.
 - [x] Sin política de contenido (CSP) ni protección para que otra web la incruste. GitHub Pages no permite añadir esas cabeceras.
 - [x] Nombres y alias de jugadores, tipos y motivos se escriben en pantalla sin limpiar en varias vistas (`nombreConAlias`, `opcionesTiposJugador` y otras). Hoy solo puede escribirlos la cuenta autorizada.
 - [x] jsPDF 2.5.1 tiene fallos conocidos; la app solo usa `addImage`. Actualizar a 4.2.1.
