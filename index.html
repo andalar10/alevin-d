@@ -4,6 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Alevín D</title>
+<script>
+// La app vive en alevin-d.vercel.app. Quien llega por la dirección antigua pasa a la nueva
+// y se borra lo que dejó guardado allí (sesión y copias), porque esa dirección la comparten varios proyectos.
+if(location.hostname === 'andalar10.github.io'){
+  try{
+    Object.keys(localStorage).filter(k => k.startsWith('sb-fxgjzfpasyxwiegmiwzb-') || k.startsWith('alevin_d_')).forEach(k => localStorage.removeItem(k));
+    if(window.caches) caches.keys().then(ks => ks.filter(k => k.startsWith('alevin-d-')).forEach(k => caches.delete(k)));
+  }catch(e){}
+  location.replace('https://alevin-d.vercel.app/');
+}
+</script>
 <meta name="theme-color" content="#1e3a8a">
 <meta name="description" content="Plantilla, partidos, alineaciones y libro de temporada del Alevín D">
 <link rel="manifest" href="manifest.webmanifest">

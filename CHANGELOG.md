@@ -4,7 +4,7 @@ Histórico funcional del proyecto (qué cambia para el usuario, no detalles téc
 
 ## 2026-12-26 (2) — Seguridad: dirección propia y entrada solo con Google
 
-- **Dirección nueva: https://alevin-d.vercel.app**, solo para esta app. Hay que instalarla de nuevo en el móvil y volver a entrar. Los datos son los mismos. La antigua sigue funcionando hasta completar el cambio.
+- **Dirección nueva: https://alevin-d.vercel.app**, solo para esta app. Hay que instalarla de nuevo en el móvil y volver a entrar. Los datos son los mismos. La antigua lleva a la nueva.
 - **Solo se entra con Google.** Desaparecen la contraseña y «Crear cuenta», y la base de datos rechaza cualquier sesión que no venga de Google.
 - **Al eliminar un partido se borran también sus imágenes y su PDF.**
 - **Las imágenes y los PDF tienen un máximo de 20 MB**, y se avisa si el archivo no sirve.
