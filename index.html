@@ -318,8 +318,8 @@
 </div>
 <div id="avisos"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="vendor/supabase-2.121.0.js"></script>
+<script src="vendor/jspdf-2.5.1.umd.min.js"></script>
 <script>
 /* ============================================================
    CONFIG
@@ -1466,8 +1466,8 @@ function escHtml(t){
 }
 async function cargarPdfJs(){
   if(!window.pdfjsLib){
-    await cargarScriptExterno(`https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/pdf.min.js`);
-    window.pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/pdf.worker.min.js`;
+    await cargarScriptExterno(`vendor/pdf-${PDFJS_VERSION}.min.js`);
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = `vendor/pdf-${PDFJS_VERSION}.worker.min.js`;
   }
   return window.pdfjsLib;
 }
@@ -1522,14 +1522,14 @@ function recortarBlancos(canvas, margen){
   return out;
 }
 async function ocrCanvas(canvas){
-  await cargarScriptExterno('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
-  const { data } = await window.Tesseract.recognize(canvas, 'spa');
+  await cargarScriptExterno('vendor/tesseract-5.1.1.min.js');
+  const { data } = await window.Tesseract.recognize(canvas, 'spa', { workerPath: new URL('vendor/tesseract-5.1.1.worker.min.js', location.href).href });
   return (data.text || '').split('\n').map(l => l.trim()).filter(Boolean);
 }
 // Devuelve { captura:canvas, texto, origen:'texto'|'ocr' } a partir de los bytes del PDF.
 async function leerConvocatoriaPdf(buffer, avisar){
   const pdfjs = await cargarPdfJs();
-  const pdf = await pdfjs.getDocument({ data: new Uint8Array(buffer) }).promise;
+  const pdf = await pdfjs.getDocument({ data: new Uint8Array(buffer), isEvalSupported: false }).promise;
   const pagina = await pdf.getPage(1);
   const vp = pagina.getViewport({ scale: 2.5 });
   const lienzo = document.createElement('canvas');

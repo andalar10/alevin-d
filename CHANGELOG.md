@@ -2,6 +2,15 @@
 
 Histórico funcional del proyecto (qué cambia para el usuario, no detalles técnicos de implementación).
 
+## 2026-12-26 — Seguridad: librerías propias
+
+- **El código externo (acceso, PDF y lectura de escaneos) se sirve desde la propia app**, con la versión fijada, en lugar de cargarse de otras webs. Todo funciona igual. Solo siguen viniendo de fuera las fuentes y, al leer un escaneo, el motor y el diccionario del OCR (con versión fija).
+- **Los PDF que se suben no pueden ejecutar código** al leerlos.
+
+### Comprobaciones clave
+
+- Entrar, generar el libro en PDF, subir una convocatoria en PDF con texto y otra escaneada.
+
 ## 2026-12-22 (5) — Libro: portada con el escudo, sin pretemporada por defecto y goles en contra
 
 - **Portada nueva con el escudo de San Cayetano** y los colores del club (marino, celeste y blanco). Mantiene la temporada y los meses de inicio y fin.

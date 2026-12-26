@@ -1,22 +1,24 @@
 /* Service worker de Alevín D.
    - La app (index.html, manifest, iconos) se sirve primero de la red y, si no hay
      conexión, de la copia guardada: así una versión nueva llega en cuanto se publica.
-   - Las librerías externas (supabase-js, jsPDF, fuentes…) se guardan tras el primer uso.
+   - Las librerías están en vendor/, con la versión fijada en el nombre. Las fuentes y los datos del OCR vienen de fuera y se guardan tras el primer uso.
    - Los datos (Supabase: base de datos, login y fotos) NUNCA se guardan: siempre van a la red. */
-const VERSION = 'alevin-d-v1';
+const VERSION = 'alevin-d-v2';
 const APP_CACHE = VERSION + '-app';
 const LIBS_CACHE = VERSION + '-libs';
 const APP_SHELL = [
   './',
   'index.html',
   'manifest.webmanifest',
+  'vendor/supabase-2.121.0.js',
+  'vendor/jspdf-2.5.1.umd.min.js',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',
   'icons/apple-touch-icon.png',
   'icons/favicon-32.png'
 ];
-const HOSTS_LIBS = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
+const HOSTS_LIBS = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(APP_CACHE).then((c) => c.addAll(APP_SHELL)).then(() => self.skipWaiting()));
