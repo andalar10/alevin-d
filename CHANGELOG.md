@@ -2,6 +2,21 @@
 
 Histórico funcional del proyecto (qué cambia para el usuario, no detalles técnicos de implementación).
 
+## 2026-12-26 (2) — Seguridad: dirección propia y entrada solo con Google
+
+- **Dirección nueva: https://alevin-d.vercel.app**, solo para esta app. Hay que instalarla de nuevo en el móvil y volver a entrar. Los datos son los mismos.
+- **Solo se entra con Google.** Desaparecen la contraseña y «Crear cuenta», y la base de datos rechaza cualquier sesión que no venga de Google.
+- **Al eliminar un partido se borran también sus imágenes y su PDF.**
+- **Las imágenes y los PDF tienen un máximo de 20 MB**, y se avisa si el archivo no sirve.
+- **La lectura de convocatorias escaneadas ya no depende de otras webs.**
+- Los nombres, alias, rivales, tipos y motivos se muestran siempre como texto, y otras webs no pueden incrustar la app.
+
+### Comprobaciones clave
+
+- Entrar con Google, generar el libro en PDF, cambiar la imagen de un partido, subir una convocatoria con texto y otra escaneada, y eliminar un partido de prueba.
+- Un jugador o un rival con `<b>` en el nombre se ve tal cual en todas las pantallas.
+- La consola del navegador no muestra bloqueos de contenido.
+
 ## 2026-12-26 — Seguridad: librerías propias
 
 - **El código externo (acceso, PDF y lectura de escaneos) se sirve desde la propia app**, con la versión fijada, en lugar de cargarse de otras webs. Todo funciona igual. Solo siguen viniendo de fuera las fuentes y, al leer un escaneo, el motor y el diccionario del OCR (con versión fija).

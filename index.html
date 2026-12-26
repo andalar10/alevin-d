@@ -284,17 +284,6 @@
   <h2>Alevín D</h2>
   <div id="auth-msg" role="alert"></div>
   <button id="auth-google" type="button" class="btn sec" onclick="entrarConGoogle(this)"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.7 1.2 9.2 3.6l6.9-6.9C35.9 2.4 30.5 0 24 0 14.6 0 6.5 5.4 2.6 13.2l8 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M47 24.6c0-1.6-.2-3.1-.4-4.6H24v9h12.9c-.6 3-2.200 5.500-4.800 7.200l7.700 6C44.400 38 47 31.900 47 24.600z"/><path fill="#FBBC05" d="M10.500 28.600a14.500 14.500 0 0 1 0-9.200l-8-6.200a24 24 0 0 0 0 21.600l8-6.200z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.500-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z"/></svg>Entrar con Google</button>
-  <details id="auth-form" class="linea-plegable">
-    <summary>Entrar con contraseña</summary>
-    <div class="fila"><div><label for="auth-email">Email</label>
-    <input id="auth-email" type="email" autocomplete="username" placeholder="tu@email.com" value="andres.alarcon@gmail.com"></div></div>
-    <div class="fila"><div><label for="auth-password">Contraseña</label>
-    <input id="auth-password" type="password" autocomplete="current-password"></div></div>
-    <div class="acciones">
-      <button id="auth-entrar" class="btn" onclick="entrar(this)">Entrar</button>
-      <button class="btn sec" onclick="crearCuenta(this)">Crear cuenta (solo la primera vez)</button>
-    </div>
-  </details>
   <p class="nota">La sesión se mantiene guardada en este dispositivo: no hace falta volver a entrar cada partido.</p>
 </div>
 
@@ -319,7 +308,7 @@
 <div id="avisos"></div>
 
 <script src="vendor/supabase-2.121.0.js"></script>
-<script src="vendor/jspdf-2.5.1.umd.min.js"></script>
+<script src="vendor/jspdf-4.2.1.umd.min.js"></script>
 <script>
 /* ============================================================
    CONFIG
@@ -448,7 +437,6 @@ document.addEventListener('keydown', e => {
   if(e.key === 'Escape') alternarMas(false);
   const act = document.activeElement;
   // Enter en el acceso = pulsar "Entrar"
-  if(e.key === 'Enter' && act?.closest('#auth-form') && act.tagName === 'INPUT'){ document.getElementById('auth-entrar').click(); return; }
   const grande = esPantallaGrande();
   // En TV, OK abre el desplegable; mientras está abierto manda el navegador
   if(grande && act?.matches('select,[type=date],[type=time]') && !act.dataset.abierto && (e.key === 'Enter' || e.key === ' ')){
@@ -601,47 +589,7 @@ async function entrarConGoogle(boton){
     if(error) msg.innerHTML = '<div class="aviso">No se ha podido abrir Google. Comprueba la conexión y vuelve a intentarlo.</div>';
   });
 }
-async function entrar(boton){
-  const email = document.getElementById('auth-email').value.trim();
-  const password = document.getElementById('auth-password').value;
-  const msg = document.getElementById('auth-msg');
-  if(!email || !password){ msg.innerHTML = '<div class="aviso">Introduce email y contraseña.</div>'; return; }
-  await conSpinner(boton, 'Entrando…', async () => {
-    const { error } = await sb.auth.signInWithPassword({ email, password });
-    if(error){ msg.innerHTML = `<div class="aviso">${error.message}</div>`; return; }
-    msg.innerHTML = '';
-  });
-}
-async function crearCuenta(boton){
-  const email = document.getElementById('auth-email').value.trim();
-  const password = document.getElementById('auth-password').value;
-  const msg = document.getElementById('auth-msg');
-  if(!email || !password){ msg.innerHTML = '<div class="aviso">Introduce email y contraseña.</div>'; return; }
-  if(password.length < 6){ msg.innerHTML = '<div class="aviso">La contraseña debe tener al menos 6 caracteres.</div>'; return; }
-  await conSpinner(boton, 'Creando…', async () => {
-    const { data, error } = await sb.auth.signUp({ email, password });
-    if(error){ msg.innerHTML = `<div class="aviso">${error.message}</div>`; return; }
-    if(data.session){
-      msg.innerHTML = '<div class="ok">Cuenta creada y sesión iniciada.</div>';
-    } else {
-      msg.innerHTML = '<div class="aviso">Cuenta creada, pero Supabase pide confirmar el email antes de poder entrar. Si no quieres depender del correo, desactiva "Confirm email" en Authentication → Providers → Email del dashboard de Supabase, y vuelve a intentarlo.</div>';
-    }
-  });
-}
 async function cerrarSesion(){ await sb.auth.signOut(); location.reload(); }
-async function cambiarContrasena(){
-  const actual = prompt('Introduce tu contraseña actual (para confirmar que eres tú):');
-  if(!actual) return;
-  const { error: errActual } = await sb.auth.signInWithPassword({ email: EMAIL_AUTORIZADO, password: actual });
-  if(errActual){ avisarError('La contraseña actual no es correcta.'); return; }
-  const nueva = prompt('Nueva contraseña (mínimo 6 caracteres):');
-  if(!nueva) return;
-  if(nueva.length < 6){ avisar('Debe tener al menos 6 caracteres.'); return; }
-  const { error } = await sb.auth.updateUser({ password: nueva });
-  if(error) return avisarError(error.message);
-  avisar('Contraseña actualizada.', 'ok');
-}
-
 async function initAuth(){
   const volvioDeGoogle = !!ERROR_VUELTA_GOOGLE || new URLSearchParams(location.search).has('code');
   const { data:{ session } } = await sb.auth.getSession();
@@ -766,10 +714,10 @@ let JUGADOR_EN_EDICION = null; // id del jugador con el panel de edición abiert
 let VER_BAJAS = false;
 
 function nombreConAlias(j){
-  return j.alias ? `${j.nombre} <span class="muted">(${j.alias})</span>` : j.nombre;
+  return j.alias ? `${escHtml(j.nombre)} <span class="muted">(${escHtml(j.alias)})</span>` : escHtml(j.nombre);
 }
 function opcionesTiposJugador(seleccionadoId){
-  return TIPOS_JUGADOR.map(t => `<option value="${t.id}" ${t.id===seleccionadoId?'selected':''}>${t.nombre}</option>`).join('');
+  return TIPOS_JUGADOR.map(t => `<option value="${t.id}" ${t.id===seleccionadoId?'selected':''}>${escHtml(t.nombre)}</option>`).join('');
 }
 function renderJugadores(){
   const main = document.getElementById('main');
@@ -798,7 +746,7 @@ function renderJugadores(){
     return `
       <div class="jugador">
         <span class="dorsal ${j.activo ? '' : 'apagado'}">${j.dorsal ?? '–'}</span>
-        <span class="nombre">${nombreConAlias(j)} ${tipoNombre !== 'Fijo' ? `<span class="badge ${claseTipo(tipoNombre)}">${tipoNombre}</span>` : ''}</span>
+        <span class="nombre">${nombreConAlias(j)} ${tipoNombre !== 'Fijo' ? `<span class="badge ${claseTipo(tipoNombre)}">${escHtml(tipoNombre)}</span>` : ''}</span>
         <button class="btn sec" aria-label="Editar a ${escHtml(j.nombre)}" onclick="JUGADOR_EN_EDICION='${j.id}'; renderJugadores();">Editar</button>
       </div>`;
   }).join('');
@@ -867,7 +815,7 @@ function renderPartidos(){
   if(PARTIDO_ACTUAL) return renderPartidoDetalle();
   const main = document.getElementById('main');
   const ultimoTipo = leerUltimoTipoPartido();
-  const opcionesTipo = TIPOS_PARTIDO.map(t => `<option value="${t.id}" ${String(t.id)===ultimoTipo?'selected':''}>${t.nombre}</option>`).join('');
+  const opcionesTipo = TIPOS_PARTIDO.map(t => `<option value="${t.id}" ${String(t.id)===ultimoTipo?'selected':''}>${escHtml(t.nombre)}</option>`).join('');
   const items = PARTIDOS.map(p => {
     const resumen = RESUMEN_CUARTOS_POR_PARTIDO[p.id];
     const oficial = p.goles_favor!=null && p.goles_contra!=null;
@@ -1116,7 +1064,7 @@ function renderPartidoDetalle(){
     const esta = convocados.has(j.id);
     const motivoId = noConv[j.id];
     const opcionesMotivo = `<option value="">Motivo (opcional)</option>`
-      + MOTIVOS_NO_CONVOCATORIA.map(m => `<option value="${m.id}" ${m.id===motivoId?'selected':''}>${m.nombre}</option>`).join('')
+      + MOTIVOS_NO_CONVOCATORIA.map(m => `<option value="${m.id}" ${m.id===motivoId?'selected':''}>${escHtml(m.nombre)}</option>`).join('')
       + `<option value="__nuevo">+ Otro nuevo…</option>`;
     return `
     <div class="convocado ${esta ? 'si' : ''}">
@@ -1207,7 +1155,7 @@ function renderGoleadoresPartido(){
   }
   if(!goles.length) return '';
   const items = goles.map(g => `
-    <li>⚽ <strong>${g.autor?.nombre ?? '?'}</strong>${g.asistente ? ` <span class="muted">asist. ${g.asistente.nombre}</span>` : ''} <span class="muted">C${g.cuarto}</span></li>`).join('');
+    <li>⚽ <strong>${escHtml(g.autor?.nombre ?? '?')}</strong>${g.asistente ? ` <span class="muted">asist. ${escHtml(g.asistente.nombre)}</span>` : ''} <span class="muted">C${g.cuarto}</span></li>`).join('');
   return `<ul class="cronica">${items}</ul>`;
 }
 
@@ -1242,7 +1190,7 @@ function renderResumenCuartosJugados(){
   const filas = Object.keys(grupos).map(Number).sort((a,b) => b - a).map(k => {
     const color = colores[Math.ceil(k)];
     const chips = grupos[k].sort((a,b) => (a.dorsal ?? 99) - (b.dorsal ?? 99)).map(j =>
-      `<span class="chip" style="border-color:${color};">${j.dorsal ?? '-'} · ${j.nombre}${j.gk ? ` <span class="muted">🧤${textoCuartos(j.gk)}</span>` : ''}</span>`).join('');
+      `<span class="chip" style="border-color:${color};">${j.dorsal ?? '-'} · ${escHtml(j.nombre)}${j.gk ? ` <span class="muted">🧤${textoCuartos(j.gk)}</span>` : ''}</span>`).join('');
     return `
       <div class="escalon">
         <div class="n" style="background:${color};" role="img" aria-label="${textoCuartos(k)} ${k<=1?'cuarto':'cuartos'}">${textoCuartos(k)}</div>
@@ -1258,8 +1206,8 @@ function renderResumenCuartosJugados(){
 }
 
 function renderEditorDatosPartido(p){
-  const opcionesTipo = TIPOS_PARTIDO.map(t => `<option value="${t.id}" ${t.id===p.tipo_partido_id?'selected':''}>${t.nombre}</option>`).join('');
-  const esc = v => String(v ?? '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+  const opcionesTipo = TIPOS_PARTIDO.map(t => `<option value="${t.id}" ${t.id===p.tipo_partido_id?'selected':''}>${escHtml(t.nombre)}</option>`).join('');
+  const esc = escHtml;
   return `
     <h3 style="margin-top:0;">Editar datos del partido</h3>
     <div class="fila">
@@ -1302,10 +1250,13 @@ async function guardarDatosPartido(boton){
   });
 }
 async function eliminarPartido(boton){
-  if(!confirm(`¿Eliminar el partido contra ${DETALLE.partido.rival} (${DETALLE.partido.fecha})? Se borrarán también sus cuartos, alineaciones y goles. Esta acción no se puede deshacer.`)) return;
+  if(!confirm(`¿Eliminar el partido contra ${DETALLE.partido.rival} (${DETALLE.partido.fecha})? Se borrarán también sus cuartos, alineaciones, goles e imágenes. Esta acción no se puede deshacer.`)) return;
   await conSpinner(boton, 'Eliminando…', async () => {
+    const p = DETALLE.partido;
+    const archivos = [p.foto_convocatoria_path, p.convocatoria_pdf_path, p.convocatoria_img_path].filter(Boolean);
     const { error } = await sb.from('alevin_d_partidos').delete().eq('id', PARTIDO_ACTUAL);
     if(error) return avisarError(error.message);
+    if(archivos.length) await sb.storage.from('alevin-d-fotos').remove(archivos); // limpieza; si falla no pasa nada
     if(leerPartidoActualId() === PARTIDO_ACTUAL){
       try{ localStorage.removeItem('alevin_d_partido_actual_id'); }catch(e){}
     }
@@ -1406,12 +1357,20 @@ async function anadirTemporalYConvocar(boton){
     renderPartidoDetalle();
   });
 }
+// Mismos límites que el almacén de Supabase (bucket alevin-d-fotos).
+const MAX_ARCHIVO_MB = 20;
+const TIPOS_IMAGEN = ['image/jpeg','image/png','image/webp','image/gif','image/heic','image/heif','image/avif'];
+function archivoValido(file, tipos, nombreTipo){
+  if(!tipos.includes(file.type)){ avisar(`Ese archivo no es ${nombreTipo}.`); return false; }
+  if(file.size > MAX_ARCHIVO_MB * 1024 * 1024){ avisar(`El archivo ocupa más de ${MAX_ARCHIVO_MB} MB. Elige uno más pequeño.`); return false; }
+  return true;
+}
 async function subirFotoConvocatoria(file){
-  if(!file) return;
+  if(!file || !archivoValido(file, TIPOS_IMAGEN, 'una imagen que se pueda usar (JPG, PNG, WebP, GIF, HEIC o AVIF)')) return;
   const estado = document.getElementById('pd-foto-estado');
   if(estado) estado.innerHTML = '<span class="spinner"></span>Subiendo imagen…';
   FOTO_ABIERTA = true;
-  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
+  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
   // Nombre único por subida: al cambiar la foto no se queda en caché la anterior.
   const path = `${PARTIDO_ACTUAL}/convocatoria-${Date.now()}.${ext}`;
   const pathAnterior = DETALLE?.partido?.foto_convocatoria_path || null;
@@ -1462,7 +1421,7 @@ function cargarScriptExterno(src){
   return _scriptsCargados[src];
 }
 function escHtml(t){
-  return String(t ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  return String(t ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 async function cargarPdfJs(){
   if(!window.pdfjsLib){
@@ -1523,7 +1482,12 @@ function recortarBlancos(canvas, margen){
 }
 async function ocrCanvas(canvas){
   await cargarScriptExterno('vendor/tesseract-5.1.1.min.js');
-  const { data } = await window.Tesseract.recognize(canvas, 'spa', { workerPath: new URL('vendor/tesseract-5.1.1.worker.min.js', location.href).href });
+  const { data } = await window.Tesseract.recognize(canvas, 'spa', {
+    workerPath: new URL('vendor/tesseract-5.1.1.worker.min.js', location.href).href,
+    corePath: new URL('vendor/tesseract-core-5.1.1', location.href).href,
+    langPath: new URL('vendor/tesseract-spa-1.0.0', location.href).href,
+    workerBlobURL: false
+  });
   return (data.text || '').split('\n').map(l => l.trim()).filter(Boolean);
 }
 // Devuelve { captura:canvas, texto, origen:'texto'|'ocr' } a partir de los bytes del PDF.
@@ -1629,6 +1593,7 @@ async function guardarConvocatoriaProcesada(r, pdfPath, pdfAnterior, imgAnterior
 async function subirConvocatoriaPdf(file){
   if(!file) return;
   if(file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) return avisar('El fichero tiene que ser un PDF.');
+  if(file.size > MAX_ARCHIVO_MB * 1024 * 1024) return avisar(`El PDF ocupa más de ${MAX_ARCHIVO_MB} MB. Elige uno más pequeño.`);
   CONV_PDF_ABIERTA = true;
   const estado = document.getElementById('pd-conv-estado');
   const aviso = t => { if(estado) estado.innerHTML = `<span class="spinner"></span>${t}`; };
@@ -1781,7 +1746,7 @@ function textoResumenEdicion(n){
   const cods = codigosEdicion(n);
   const orden = ['portero','defensa','medio','media_punta','delantero'];
   const partes = orden.filter(l => ed[l].length).map(l =>
-    ed[l].map(j => `${cods[j].codigo || '?'} ${jugadorPorId(j)?.nombre ?? '?'}`).join(' · '));
+    ed[l].map(j => `${escHtml(cods[j].codigo || '?')} ${escHtml(jugadorPorId(j)?.nombre ?? '?')}`).join(' · '));
   const total = orden.reduce((s,l) => s + ed[l].length, 0);
   return total ? `<strong>${total} jugador(es):</strong> ${partes.join(' &nbsp;|&nbsp; ')}` : '<span class="muted">Nadie asignado todavía.</span>';
 }
@@ -1811,7 +1776,7 @@ function renderEditorPorJugador(n){
     const opciones = `<option value="">No juega</option>${grupos}`.replace(`value="${actual}"`, `value="${actual}" selected`);
     return `
       <div id="pj-${n}-${j.id}" class="puesto ${cods[j.id]?'si':''}">
-        <span class="dorsal">${j.dorsal ?? '–'}</span><span>${j.nombre}</span>
+        <span class="dorsal">${j.dorsal ?? '–'}</span><span>${escHtml(j.nombre)}</span>
         <select aria-label="Posición de ${escHtml(j.nombre)}" onchange="asignarPosicion(${n}, '${j.id}', this.value)">${opciones}</select>
       </div>`;
   }).join('');
@@ -1899,9 +1864,9 @@ function renderCampoCuarto(n){
       return `
       <div class="campo-jugador">
         <span class="num">${dorsalDe(a.jugador_id)}</span>
-        <span class="nom">${sub ? '▼ ' : ''}${a.alevin_d_jugadores?.nombre ?? '?'}${expulsado(a.jugador_id)}</span>
-        ${sub ? `<span class="nom">▲ ${sub.entra?.nombre ?? '?'}${expulsado(sub.jugador_entra_id)}</span>` : ''}
-        <span class="cod">${a.posicion_codigo || '?'}</span>
+        <span class="nom">${sub ? '▼ ' : ''}${escHtml(a.alevin_d_jugadores?.nombre ?? '?')}${expulsado(a.jugador_id)}</span>
+        ${sub ? `<span class="nom">▲ ${escHtml(sub.entra?.nombre ?? '?')}${expulsado(sub.jugador_entra_id)}</span>` : ''}
+        <span class="cod">${escHtml(a.posicion_codigo || '?')}</span>
       </div>`;
     }).join('');
     return `<div class="campo-linea">${pastillas}</div>`;
@@ -1939,8 +1904,8 @@ function renderEditorLineasCuarto(n){
       const j = jugadorPorId(jid);
       const codigo = cods[jid]?.codigo || '';
       const golBtn = cuartoGuardado ? `<button type="button" class="gol-rapido" title="Registrar gol de este jugador" onclick="golRapido(${n}, '${jid}')">⚽</button>` : '';
-      return `<span class="chip">${j ? j.nombre : '?'}
-        <input type="text" value="${codigo}" data-linea="${linea}" data-idx="${idx}" onchange="codigoManual(${n}, this, '${jid}')" title="código de posición (editable)">
+      return `<span class="chip">${escHtml(j ? j.nombre : '?')}
+        <input type="text" value="${escHtml(codigo)}" data-linea="${linea}" data-idx="${idx}" onchange="codigoManual(${n}, this, '${jid}')" title="código de posición (editable)">
         ${golBtn}
         <button type="button" class="chip-x" aria-label="Quitar a ${escHtml(j?.nombre)}" onclick="quitarDeLinea(${n}, '${linea}', ${idx})">×</button>
       </span>`;
@@ -1951,7 +1916,7 @@ function renderEditorLineasCuarto(n){
     // añadir el mismo jugador a dos líneas y el guardado fallaba).
     const opciones = convocados
       .filter(j => !cods[j.id])
-      .map(j => `<option value="${j.id}">${j.nombre}</option>`).join('');
+      .map(j => `<option value="${j.id}">${escHtml(j.nombre)}</option>`).join('');
     const notaPortero = (linea === 'portero' && seleccion.length === 0)
       ? '<p class="muted">Vacío = se mantiene el mismo portero que en el cuarto anterior.</p>' : '';
     return `
@@ -1973,10 +1938,10 @@ function renderGolesCuarto(n){
   const c = DETALLE.cuartos[n];
   const convocados = jugadoresConvocados();
   const goles = c.goles.map(g => `
-    <li>⚽ <strong>${g.autor?.nombre ?? '?'}</strong> ${g.asistente ? `<span class="muted">asist. ${g.asistente.nombre}</span>` : ''}
+    <li>⚽ <strong>${escHtml(g.autor?.nombre ?? '?')}</strong> ${g.asistente ? `<span class="muted">asist. ${escHtml(g.asistente.nombre)}</span>` : ''}
       <button class="chip-x" aria-label="Borrar gol de ${escHtml(g.autor?.nombre)}" onclick="borrarGol('${g.id}', ${n})">×</button>
     </li>`).join('');
-  const opcionesGoleador = convocados.map(j => `<option value="${j.id}">${j.nombre}</option>`).join('');
+  const opcionesGoleador = convocados.map(j => `<option value="${j.id}">${escHtml(j.nombre)}</option>`).join('');
   return `
     <section>
       <h4>Goles</h4>
@@ -3436,7 +3401,7 @@ function renderLibro(){
   const checks = TIPOS_PARTIDO.map(t => `
     <label class="libro-opcion">
       <input type="checkbox" class="libro-tipo" value="${t.id}" ${marcado(t) ? 'checked' : ''} ${conteo[t.id] ? '' : 'disabled'}>
-      ${t.nombre} <span class="muted">(${conteo[t.id] || 0})</span>
+      ${escHtml(t.nombre)} <span class="muted">(${conteo[t.id] || 0})</span>
     </label>`).join('');
   main.innerHTML = `
     <div class="card">
@@ -3612,7 +3577,7 @@ async function renderEstadisticas(usarCache){
     <div class="card">
       <h2>Estadísticas</h2>
       <div class="segmentos" role="group" aria-label="Tipo de partido">${botones}</div>
-      <p class="muted">Mostrando: <strong>${nombreFiltro}</strong> · ${nPartidos} partido${nPartidos === 1 ? '' : 's'}. Pulsa un nombre para ver su detalle o un título para ordenar.</p>
+      <p class="muted">Mostrando: <strong>${escHtml(nombreFiltro)}</strong> · ${nPartidos} partido${nPartidos === 1 ? '' : 's'}. Pulsa un nombre para ver su detalle o un título para ordenar.</p>
       <div class="tabla-wrap"><table class="tabla-estad">
         <thead><tr>${cabecera}</tr></thead>
         <tbody>${filas || '<tr><td colspan="7" class="muted">Sin datos todavía.</td></tr>'}</tbody>
@@ -3624,7 +3589,7 @@ function botonesFiltroEstadisticas(filtro){
   // primero la liga, luego el resto de tipos, y "Todos" al final
   const tiposOrdenados = TIPOS_PARTIDO.slice().sort((a,b) => (/^liga/i.test(b.nombre) - /^liga/i.test(a.nombre)) || a.id - b.id);
   return tiposOrdenados.map(t =>
-    `<button type="button" class="btn ${filtro === t.id ? '' : 'sec'}" aria-pressed="${filtro === t.id}" onclick="elegirFiltroEstadisticas('${t.id}')">${t.nombre}</button>`
+    `<button type="button" class="btn ${filtro === t.id ? '' : 'sec'}" aria-pressed="${filtro === t.id}" onclick="elegirFiltroEstadisticas('${t.id}')">${escHtml(t.nombre)}</button>`
   ).concat(
     `<button type="button" class="btn ${filtro === 'todos' ? '' : 'sec'}" aria-pressed="${filtro === 'todos'}" onclick="elegirFiltroEstadisticas('todos')">Todos</button>`
   ).join('');
@@ -3708,8 +3673,8 @@ function renderEstadisticasJugador(){
     const ng = (golesPorPartido[p.id] || []).length;
     return `<tr>
       <td>${fechaCorta(p.fecha)}</td>
-      <td>${p.rival ?? ''} <span class="muted">(${p.condicion ?? ''})</span></td>
-      <td>${p.alevin_d_tipos_partido?.nombre ?? ''}</td>
+      <td>${escHtml(p.rival)} <span class="muted">(${escHtml(p.condicion)})</span></td>
+      <td>${escHtml(p.alevin_d_tipos_partido?.nombre)}</td>
       <td>${resultado}${letra}</td>
       <td>${jugados}</td>
       <td>${ng || '—'}</td>
@@ -3722,21 +3687,21 @@ function renderEstadisticasJugador(){
     const nPorCuarto = {};
     lista.forEach(g => { const n = cuartoPorId[g.cuarto_id].numero; nPorCuarto[n] = (nPorCuarto[n] || 0) + 1; });
     const cuartosGol = Object.keys(nPorCuarto).sort().map(n => `C${n}${nPorCuarto[n] > 1 ? ' ×' + nPorCuarto[n] : ''}`).join(', ');
-    return `<tr><td>${fechaCorta(p.fecha)}</td><td>${p.rival ?? ''}</td><td><strong>${lista.length}</strong></td><td>${cuartosGol}</td></tr>`;
+    return `<tr><td>${fechaCorta(p.fecha)}</td><td>${escHtml(p.rival)}</td><td><strong>${lista.length}</strong></td><td>${cuartosGol}</td></tr>`;
   }).join('');
   const porRival = {};
   Object.keys(golesPorPartido).forEach(id => {
     const r = partidoPorId[id].rival ?? '—';
     porRival[r] = (porRival[r] || 0) + golesPorPartido[id].length;
   });
-  const resumenRival = Object.entries(porRival).sort((a,b) => b[1] - a[1]).map(([r, n]) => `${r} (${n})`).join(' · ');
+  const resumenRival = Object.entries(porRival).sort((a,b) => b[1] - a[1]).map(([r, n]) => `${escHtml(r)} (${n})`).join(' · ');
 
   main.innerHTML = `
     <div class="card">
       <button type="button" class="volver" onclick="volverEstadisticas()">← Volver a la plantilla</button>
       <h2>${nombreConAlias(j)}${j.dorsal != null ? ` <span class="muted">· dorsal ${j.dorsal}</span>` : ''}</h2>
       <div class="segmentos" role="group" aria-label="Tipo de partido">${botonesFiltroEstadisticas(filtro)}</div>
-      <p class="muted">Mostrando: <strong>${nombreFiltro}</strong> · ${partidosJugados.size} partido${partidosJugados.size === 1 ? '' : 's'} jugado${partidosJugados.size === 1 ? '' : 's'}.</p>
+      <p class="muted">Mostrando: <strong>${escHtml(nombreFiltro)}</strong> · ${partidosJugados.size} partido${partidosJugados.size === 1 ? '' : 's'} jugado${partidosJugados.size === 1 ? '' : 's'}.</p>
 
       <h3>Partidos jugados</h3>
       <div class="tabla-wrap"><table>
@@ -3799,7 +3764,7 @@ function filasCatalogo(items, enEdicionId, prefijo, fnGuardar, fnEliminar, fnEdi
     }
     return `
       <tr>
-        <td>${t.nombre}</td>
+        <td>${escHtml(t.nombre)}</td>
         <td>
           <div class="acciones" style="margin:0;justify-content:flex-end;"><button class="btn sec" onclick="${fnEditar}(${t.id})">Editar</button>
           <button class="btn danger" onclick="${fnEliminar}(${t.id})">Eliminar</button></div>
@@ -3851,10 +3816,6 @@ function renderAdmin(){
         <div><input id="am-nuevo" aria-label="Nuevo motivo" placeholder="Nuevo motivo (p.ej. Lesión)"></div>
         <div class="accion"><button class="btn" onclick="crearMotivoAdmin()">Añadir</button></div>
       </div>
-    </div>
-    <div class="card">
-      <h3 style="margin-top:0;">Cuenta</h3>
-      <button class="btn sec" onclick="cambiarContrasena()">Cambiar contraseña</button>
     </div>
     </div>`;
 }
