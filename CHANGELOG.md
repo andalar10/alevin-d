@@ -2,6 +2,10 @@
 
 Histórico funcional del proyecto (qué cambia para el usuario, no detalles técnicos de implementación).
 
+## 2026-12-26 (3) — Botón «Instalar app»
+
+- **«Instalar app» aparece en la pantalla de entrada, en «Más» (móvil) y en Admin.** Abre el aviso de instalación del navegador o, si no está disponible, explica cómo instalarla. No aparece cuando ya se usa la app instalada.
+
 ## 2026-12-26 (2) — Seguridad: dirección propia y entrada solo con Google
 
 - **Dirección nueva: https://alevin-d.vercel.app**, solo para esta app. Hay que instalarla de nuevo en el móvil y volver a entrar. Los datos son los mismos. La antigua lleva a la nueva.
